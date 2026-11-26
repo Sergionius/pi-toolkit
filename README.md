@@ -21,6 +21,7 @@
 - `/auto <task>` — execute a task autonomously without questions and report every material decision made without user approval.
 - `/duo <task>` — Pi implements and Claude reviews through Orca.
 - `/parallel <task>` — Pi and Claude independently investigate without editing files.
+- `/fleet-work <task>` — one Pi session coordinates an implementation task with an idle Pi peer in the same working tree; it automatically delegates an independent subtask when safe, otherwise works alone. Both sessions must load pi-fleet and `/reload` after upgrading. File locks still protect `edit`/`write`; bash remains warning-only. The coordinator verifies the peer's result before reporting completion.
 - `/discuss <task>` — independent read-only investigation followed by a bounded argument exchange.
 
 ### Skills
@@ -66,7 +67,7 @@ The example loads only `/commit`, `/later`, and the `backlog_choice` tool. Add e
 
 For example, add both Plan Mode and Ralphex paths to get `/plan`, `/ralphex-plan`, `/ralphex-exec`, and the other planning commands. `pi config` provides an interactive alternative for enabling individual resources. Run `/reload` after changing settings and check that only the chosen commands are available.
 
-This filters **what Pi loads**, not what `pi install` downloads: the whole repository and its dependencies are still installed and updated together. Skills (`ask-claude`, `backlog`, `figma-to-css`) and prompts (`auto`, `duo`, `parallel`, `discuss`) remain loaded unless filtered separately with the package entry's `skills` and `prompts` fields. For example, `"skills": []` and `"prompts": []` disable all toolkit skills and prompts. Ralphex review needs the `ask-claude` skill; `/duo`, `/parallel`, and `/discuss` need Orca and its skills. Filtering does not change other packages or globally installed skills.
+This filters **what Pi loads**, not what `pi install` downloads: the whole repository and its dependencies are still installed and updated together. Skills (`ask-claude`, `backlog`, `figma-to-css`) and prompts (`auto`, `duo`, `parallel`, `discuss`, `fleet-work`) remain loaded unless filtered separately with the package entry's `skills` and `prompts` fields. For example, `"skills": []` and `"prompts": []` disable all toolkit skills and prompts. Ralphex review needs the `ask-claude` skill; `/duo`, `/parallel`, and `/discuss` need Orca and its skills. Filtering does not change other packages or globally installed skills.
 
 Flutter auto-refresh is available as a separate Pi package: [Flutter Agent Refresh](https://github.com/Sergionius/flutter-agent-refresh).
 

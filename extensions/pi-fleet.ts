@@ -29,6 +29,9 @@ import {
   peekInbox,
   readLockState,
   registerSession,
+  reserveIdlePeer,
+  releasePeerReservation,
+  setSessionAvailability,
   releaseAllLocks,
   releaseLock,
   removeSession,
@@ -176,7 +179,7 @@ export default function (pi: ExtensionAPI) {
     debug = false;
     const me = haveIdentity(ctx);
     const root = fleetRoot(ctx.cwd);
-    await registerSession(root, me);
+    await setSessionAvailability(root, me, "idle");
     if (!(await ensureFleetIgnored(ctx.cwd)) && ctx.hasUI) {
       const isRepo = await stat(join(ctx.cwd, ".git")).then(
         () => true,
@@ -225,6 +228,17 @@ export default function (pi: ExtensionAPI) {
       me.sessionName = event.name;
       await registerSession(fleetRoot(ctx.cwd), me).catch(() => {});
     }
+  });
+
+  pi.on("before_agent_start", async (_event, ctx) => {
+    const me = haveIdentity(ctx);
+    await setSessionAvailability(fleetRoot(ctx.cwd), me, "working");
+    await releasePeerReservation(fleetRoot(ctx.cwd), me.sessionId);
+  });
+
+  pi.on("agent_settled", async (_event, ctx) => {
+    const me = haveIdentity(ctx);
+    await setSessionAvailability(fleetRoot(ctx.cwd), me, "idle");
   });
 
   pi.on("turn_end", async () => {
@@ -330,6 +344,32 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.registerTool({
+    name: "fleet_delegate",
+    label: "fleet_delegate",
+    ...fleetDisplay("fleet_delegate"),
+    description: "Automatically select and wake one idle Pi peer in this working tree for an independent subtask. Do not delegate work that overlaps files you are editing. Returns no peer when all peers are busy; then do the work yourself.",
+    parameters: Type.Object({
+      subject: Type.String({ description: "Short subtask name" }),
+      body: Type.String({ description: "Self-contained subtask instructions, including ownership boundaries and how to report back" }),
+      filePaths: Type.Optional(Type.Array(Type.String({ description: "Files this peer should own exclusively" }))),
+    }),
+    async execute(_id, params, _signal, _onUpdate, ctx) {
+      const me = haveIdentity(ctx);
+      const root = fleetRoot(ctx.cwd);
+      const peer = await reserveIdlePeer(root, me);
+      if (!peer) return TEXT("NO IDLE PEER: complete the task yourself or retry later.", { delegated: false });
+      try {
+        const envelope = makeEnvelope(me, peer.sessionId, params.subject, `${params.body}\n\nWhen finished or blocked, report to coordinator via fleet_send(to: "${me.sessionId}", subject: "${params.subject}", body: <result>).`, params.filePaths);
+        await sendEnvelope(root, peer.sessionId, envelope);
+        return TEXT(`Delegated to "${peer.sessionName}" (${peer.sessionId.slice(0, 8)}). Continue your own independent work; peer will wake and report back via fleet_send.`, { delegated: true, to: peer.sessionId });
+      } catch (error) {
+        await releasePeerReservation(root, peer.sessionId);
+        return TEXT(`NOT DELIVERED: ${String(error)}`, { delegated: false });
+      }
+    },
+  });
+
+  pi.registerTool({
     name: "fleet_team",
     label: "fleet_team",
     ...fleetDisplay("fleet_team"),
@@ -351,7 +391,7 @@ export default function (pi: ExtensionAPI) {
     const locks = await listLocks(root, Date.now());
     const lines = ["SESSIONS:"];
     for (const { info } of sessions) {
-      lines.push(`  "${info.sessionName}" ${info.sessionId.slice(0, 8)} pid=${info.pid}${info.sessionId === me.sessionId ? " (you)" : ""}`);
+      lines.push(`  "${info.sessionName}" ${info.sessionId.slice(0, 8)} pid=${info.pid} ${info.availability ?? "unknown"}${info.sessionId === me.sessionId ? " (you)" : ""}`);
     }
     lines.push("LOCKS:");
     if (!locks.length) lines.push("  none");

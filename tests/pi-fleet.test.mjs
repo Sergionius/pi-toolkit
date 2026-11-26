@@ -261,6 +261,28 @@ test("resolveRecipient: by id, by name, owner-of, and error paths", async () => 
   }
 });
 
+test("idle peer reservation selects only available peers and prevents duplicate delegation", async () => {
+  const tmp = await makeTmp();
+  try {
+    const rootFleet = core.fleetRoot(tmp);
+    const sender = identity("sess-aaaa", "alpha");
+    const idle = identity("sess-bbbb", "beta");
+    const busy = identity("sess-cccc", "gamma");
+    await core.setSessionAvailability(rootFleet, sender, "working");
+    await core.setSessionAvailability(rootFleet, idle, "idle");
+    await core.setSessionAvailability(rootFleet, busy, "working");
+    assert.equal((await core.reserveIdlePeer(rootFleet, sender)).sessionId, idle.sessionId);
+    assert.equal(await core.reserveIdlePeer(rootFleet, sender), null, "reserved peer cannot be selected twice");
+    await core.setSessionAvailability(rootFleet, idle, "working");
+    await core.releasePeerReservation(rootFleet, idle.sessionId);
+    assert.equal(await core.reserveIdlePeer(rootFleet, sender), null, "busy peer stays unavailable after reservation release");
+    await core.setSessionAvailability(rootFleet, idle, "idle");
+    assert.equal((await core.reserveIdlePeer(rootFleet, sender)).sessionId, idle.sessionId);
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
 // --- mailbox ---
 
 test("envelope send -> peek -> ack-delete -> drain", async () => {
@@ -406,6 +428,32 @@ test("wiring: auto-lock claims on first write, foreign write is denied with flee
   }
 });
 
+test("wiring: delegates to one idle peer and updates availability at run boundaries", async () => {
+  const tmp = await makeTmp();
+  const { pi, handlers, tools } = mockPi();
+  try {
+    loadFleet(pi);
+    await startSession(pi, handlers, tmp);
+    const rootFleet = core.fleetRoot(tmp);
+    const peer = identity("sess-bbbb", "beta");
+    await core.setSessionAvailability(rootFleet, peer, "idle");
+    const first = await callTool(tools, "fleet_delegate", { subject: "tests", body: "test auth", filePaths: ["auth.ts"] }, tmp);
+    assert.equal(first.details.delegated, true);
+    assert.equal(first.details.to, peer.sessionId);
+    assert.equal((await core.peekInbox(rootFleet, peer.sessionId)).length, 1);
+    assert.match((await core.peekInbox(rootFleet, peer.sessionId))[0].envelope.body, /fleet_send\(to: "sess-aaaa"/);
+    const second = await callTool(tools, "fleet_delegate", { subject: "more", body: "test more" }, tmp);
+    assert.equal(second.details.delegated, false, "reserved recipient cannot receive another assignment");
+    await handlers.before_agent_start({}, mockCtx(tmp));
+    assert.equal((await core.listSessions(rootFleet)).find(({ info }) => info.sessionId === "sess-aaaa").info.availability, "working");
+    await handlers.agent_settled({}, mockCtx(tmp));
+    assert.equal((await core.listSessions(rootFleet)).find(({ info }) => info.sessionId === "sess-aaaa").info.availability, "idle");
+    await stopSession(handlers, tmp);
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
 test("wiring: session receives and delivers mailbox mail on start", async () => {
   const tmp = await makeTmp();
   const { pi, handlers, sent } = mockPi();
@@ -486,6 +534,7 @@ test("wiring: all fleet tools are invisible by default and debug restores call/r
       ["fleet_claim", { paths: ["mine.ts"] }],
       ["fleet_release", { all: true }],
       ["fleet_team", {}],
+      ["fleet_delegate", { subject: "test", body: "test" }],
       ["fleet_send", { to: "ghost", subject: "test", body: "test" }],
     ];
     const results = [];
@@ -498,7 +547,8 @@ test("wiring: all fleet tools are invisible by default and debug restores call/r
     }
     assert.match(results[0].content[0].text, /CLAIMED mine\.ts/);
     assert.match(results[1].content[0].text, /RELEASED/);
-    assert.match(results[3].content[0].text, /NOT DELIVERED/);
+    assert.match(results[3].content[0].text, /NO IDLE PEER/);
+    assert.match(results[4].content[0].text, /NOT DELIVERED/);
 
     await commands.fleet.handler("debug on", ctx);
     for (const [index, [name, args]] of calls.entries()) {

@@ -47,6 +47,7 @@ export type SessionInfo = {
   cwd: string;
   startedAt: number;
   lastSeenAt: number;
+  availability?: "idle" | "working";
 };
 
 export type Envelope = {
@@ -382,7 +383,45 @@ export async function touchSession(root: string, identity: FleetIdentity, now: n
   await writeFileAtomic(file, JSON.stringify(info, null, "\t"));
 }
 
+export async function setSessionAvailability(root: string, identity: FleetIdentity, availability: "idle" | "working"): Promise<void> {
+  await registerSession(root, identity);
+  const file = join(sessionsDir(root), `${identity.sessionId}.json`);
+  const info = await readJson<SessionInfo>(file);
+  if (!info) throw new Error("session registry disappeared");
+  info.availability = availability;
+  await writeFileAtomic(file, JSON.stringify(info, null, "\t"));
+}
+
+const reservationPath = (root: string, sessionId: string) => join(sessionsDir(root), `${sessionId}.reserved`);
+
+/** Reserve one idle peer atomically. A busy session is never chosen, and two senders cannot choose the same peer. */
+export async function reserveIdlePeer(root: string, me: FleetIdentity): Promise<SessionInfo | null> {
+  for (const { info } of await listSessions(root)) {
+    if (info.sessionId === me.sessionId || info.availability !== "idle") continue;
+    const reservation = reservationPath(root, info.sessionId);
+    let handle;
+    try {
+      handle = await open(reservation, "wx", 0o600);
+    } catch (error: any) {
+      if (error?.code !== "EEXIST") throw error;
+      const age = Date.now() - await stat(reservation).then((s) => s.mtimeMs, () => Date.now());
+      if (age > 120_000) await unlink(reservation).catch(() => {});
+      continue;
+    }
+    await handle.close();
+    const current = await readJson<SessionInfo>(join(sessionsDir(root), `${info.sessionId}.json`));
+    if (current?.availability === "idle" && isPidAlive(current.pid)) return current;
+    await unlink(reservation).catch(() => {});
+  }
+  return null;
+}
+
+export async function releasePeerReservation(root: string, sessionId: string): Promise<void> {
+  await unlink(reservationPath(root, sessionId)).catch(() => {});
+}
+
 export async function removeSession(root: string, sessionId: string): Promise<void> {
+  await releasePeerReservation(root, sessionId);
   await unlink(join(sessionsDir(root), `${sessionId}.json`)).catch(() => {});
 }
 
@@ -404,6 +443,7 @@ export async function listSessions(root: string, pidAlive: (pid: number) => bool
     if (!info) continue;
     if (!pidAlive(info.pid)) {
       await unlink(file).catch(() => {}); // prune the dead; their locks age out via staleness
+      await releasePeerReservation(root, info.sessionId);
       await rm(inboxDir(root, info.sessionId), { recursive: true, force: true }).catch(() => {}); // undeliverable mail
       continue;
     }
