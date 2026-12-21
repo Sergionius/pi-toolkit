@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
@@ -116,6 +116,48 @@ test("ralphex auto and exec model arguments preserve natural-language requests",
     planModel: undefined,
     execModel: "zai/glm-5.3-flash",
   });
+});
+
+test("ralphex exec engine arguments require auto, an explicit opencode model, and no default", () => {
+  assert.deepEqual(
+    ralphex.parseCommandArgs("--auto --engine opencode --model opencode/deepseek-v4.1-flash-free feature.md", true),
+    {
+      auto: true,
+      requested: "feature.md",
+      model: "opencode/deepseek-v4.1-flash-free",
+      engine: "opencode",
+    },
+  );
+  assert.deepEqual(
+    ralphex.parseCommandArgs("--auto --engine=opencode --model=opencode/deepseek-v4.1-flash-free feature.md", true).engine,
+    "opencode",
+  );
+  assert.throws(() => ralphex.parseCommandArgs("--engine opencode --model opencode/x feature.md", true), /requires --auto/);
+  assert.throws(() => ralphex.parseCommandArgs("--auto --engine opencode feature.md", true), /requires --model opencode\//);
+  assert.throws(() => ralphex.parseCommandArgs("--auto --engine opencode --model zai/glm feature.md", true), /requires --model opencode\//);
+  assert.throws(
+    () => ralphex.parseCommandArgs("--auto --engine opencode --model opencode/x --default feature.md", true),
+    /--default is not supported/,
+  );
+  assert.throws(() => ralphex.parseCommandArgs("--auto --engine codex --model opencode/x feature.md", true), /only opencode is supported/);
+  assert.throws(() => ralphex.parseCommandArgs("--auto --engine", true), /--engine requires a value/);
+});
+
+test("ralphex loop and review reject the engine while calls without it stay unchanged", async () => {
+  const temporary = await mkdtemp(join(tmpdir(), "ralphex-engine-reject-"));
+  const engineArgs = "--auto --engine opencode --model opencode/x plan.md";
+  try {
+    await assert.rejects(() => ralphex.resolvePlan(engineArgs, { cwd: temporary }, "loop"), /only supported by \/ralphex-exec/);
+    await assert.rejects(() => ralphex.resolvePlan(engineArgs, { cwd: temporary }, "review"), /only supported by \/ralphex-exec/);
+    assert.throws(() => ralphex.parseCommandArgs(engineArgs), /only supported by \/ralphex-exec/);
+    assert.equal(ralphex.workerKind({ engine: "opencode" }), "opencode");
+    assert.equal(ralphex.workerKind({}), "pi");
+    // /ralphex-auto keeps its own parsing without an engine concept.
+    assert.equal(ralphex.parseAutoArgs("--engine opencode task").request, "--engine opencode task");
+    assert.equal("engine" in ralphex.parseCommandArgs("--auto feature.md", true), false);
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
 });
 
 test("ralphex-plan auto arguments preserve interactive mode and support script flags", () => {
@@ -899,4 +941,111 @@ test("fixer prompt uses the agreed autonomous commit contract", () => {
   assert.match(prompt, /fix: address code review findings/);
   assert.match(prompt, /every finding is a false positive/);
   assert.match(prompt, /<<<RALPHEX:NO_FIXES>>>/);
+});
+
+const singleTaskPlan = `# OpenCode feature
+
+## Implementation Steps
+
+### Task 1: Synthetic task
+
+**Files:**
+- Modify: docs/plans/20260912-opencode-feature.md
+
+- [ ] pending checkbox
+
+## Acceptance Criteria
+- done
+
+## Execution Notes
+`;
+
+test("ralphex opencode engine checks availability before preflight and never starts a worker on failure", async () => {
+  const temporary = await mkdtemp(join(tmpdir(), "ralphex-opencode-preflight-"));
+  const git = (...args) => execFileSync("git", args, { cwd: temporary, encoding: "utf8" }).trim();
+  try {
+    git("init", "-q");
+    git("config", "user.email", "ralphex@example.test");
+    git("config", "user.name", "Ralphex Test");
+    const plans = join(temporary, "docs", "plans");
+    await mkdir(plans, { recursive: true });
+    const plan = join(plans, "20260912-opencode-feature.md");
+    await writeFile(plan, singleTaskPlan, "utf8");
+    git("add", ".");
+    git("commit", "-qm", "initial");
+
+    let workerRuns = 0;
+    const ctx = { cwd: temporary, ui: { notify() {}, setWidget() {}, setStatus() {} } };
+    const pi = { events: { emit() {} }, sendMessage() {} };
+    await assert.rejects(
+      () => ralphex.executePlan(pi, ctx, `--auto --engine opencode --model opencode/deepseek-v4.1-flash-free ${relative(temporary, plan)}`, {
+        checkOpenCode: async () => { throw new Error("OpenCode CLI is not available: not installed"); },
+        runWorker: async () => { workerRuns++; throw new Error("worker must not run"); },
+      }),
+      /OpenCode CLI is not available/,
+    );
+    assert.equal(workerRuns, 0);
+    const markdown = await readFile(plan, "utf8");
+    assert.ok(!markdown.includes("ralphex-base"), "plan must stay untouched before engine availability is proven");
+    assert.equal(git("log", "--oneline").split("\n").length, 1);
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+test("ralphex opencode engine executes a task through one synthetic retry and shared completion checks", async () => {
+  const temporary = await mkdtemp(join(tmpdir(), "ralphex-opencode-exec-"));
+  const git = (...args) => execFileSync("git", args, { cwd: temporary, encoding: "utf8" }).trim();
+  try {
+    git("init", "-q");
+    git("config", "user.email", "ralphex@example.test");
+    git("config", "user.name", "Ralphex Test");
+    const repository = git("rev-parse", "--show-toplevel");
+    const plans = join(repository, "docs", "plans");
+    await mkdir(plans, { recursive: true });
+    const plan = join(plans, "20260912-opencode-feature.md");
+    await writeFile(plan, singleTaskPlan, "utf8");
+    git("add", ".");
+    git("commit", "-qm", "initial");
+
+    const notifications = [];
+    const attempts = [];
+    const runWorker = async (workerOptions) => {
+      attempts.push(workerOptions);
+      if (attempts.length === 1) {
+        return { code: 0, stdout: "", stderr: "", assistantText: "First attempt stalled without changes", logPath: join(temporary, "attempt-1.json") };
+      }
+      const planPath = join(repository, "docs", "plans", "20260912-opencode-feature.md");
+      const markdown = await readFile(planPath, "utf8");
+      await writeFile(planPath, markdown.replace("- [ ] pending checkbox", "- [x] pending checkbox"), "utf8");
+      git("add", "-A");
+      git("commit", "-qm", "feat: opencode synthetic task");
+      return {
+        code: 0,
+        stdout: "",
+        stderr: "",
+        assistantText: `<<<RALPHEX:SUMMARY>>>\n{"result":"closed the pending checkbox","sideEffects":["plan committed"],"limitations":[]}\n<<<RALPHEX:END>>>\n<<<RALPHEX:TASK_DONE>>>`,
+        logPath: join(temporary, "attempt-2.json"),
+      };
+    };
+    const result = await ralphex.executePlan(
+      { events: { emit() {} }, sendMessage() {} },
+      { cwd: repository, ui: { notify: (message) => notifications.push(message), setWidget() {}, setStatus() {} } },
+      `--auto --engine opencode --model opencode/deepseek-v4.1-flash-free ${relative(repository, plan)}`,
+      { progressName: "Ralphex exec test", checkOpenCode: async () => {}, runWorker },
+    );
+
+    assert.equal(result.tasksCompleted, 1);
+    assert.equal(attempts.length, 2);
+    assert.equal(attempts[0].model, "opencode/deepseek-v4.1-flash-free");
+    assert.match(attempts[0].prompt, /execute exactly Task 1/);
+    assert.match(attempts[1].prompt, /Previous attempt diagnostics/);
+    assert.match(attempts[1].prompt, /no new commit/);
+    assert.ok(notifications.some((message) => message.includes("retrying once in a fresh OpenCode context")));
+    assert.deepEqual(result.summaries, [{ result: "closed the pending checkbox", sideEffects: ["plan committed"], limitations: [] }]);
+    assert.equal(git("status", "--porcelain"), "");
+    assert.match(git("log", "-1", "--pretty=%s"), /opencode synthetic task/);
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
 });

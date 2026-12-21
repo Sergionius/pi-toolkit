@@ -15,6 +15,20 @@ export type ProcessResult = {
   logPath?: string;
 };
 
+export type WorkerOptions = {
+  cwd: string;
+  prompt: string;
+  model?: string;
+  thinking?: string;
+  tools?: string[];
+  onText?: (text: string) => void;
+  onActivity?: (text: string) => void;
+  idleTimeoutMs?: number;
+  toolTimeoutMs?: number;
+  killGraceMs?: number;
+  invocation?: { command: string; args: string[] };
+};
+
 export function taskFailures(result: ProcessResult, unchecked: number | undefined, before: string, after: string, dirty: string[]): string[] {
   return [
     unchecked === undefined ? "task section missing" : unchecked > 0 ? `unclosed checkboxes: ${unchecked}` : "",
@@ -29,7 +43,7 @@ function lastFailedToolOutput(stdout: string): string | undefined {
   let last: string | undefined;
   const commands = new Map<string, string>();
   for (const line of stdout.split("\n")) {
-    if (!line.includes('"type":"tool_execution_')) continue;
+    if (!line.includes('"type":"tool_execution_') && !line.includes('"type":"tool_use"')) continue;
     try {
       const event = JSON.parse(line);
       if (event.type === "tool_execution_start") {
@@ -38,6 +52,9 @@ function lastFailedToolOutput(stdout: string): string | undefined {
         const output = (event.result?.content ?? []).filter((part: { type?: string }) => part.type === "text")
           .map((part: { text?: string }) => part.text ?? "").join("\n");
         if (output) last = `${commands.get(String(event.toolCallId)) ?? ""}\n${output.slice(-3000)}`.trim();
+      } else if (event.type === "tool_use" && event.part?.type === "tool" && event.part.state?.status === "error") {
+        const output = String(event.part.state.output ?? event.part.state.error ?? "").slice(-3000);
+        if (output) last = `${String(event.part.tool ?? "")} ${String(event.part.state.input?.command ?? "")}\n${output}`.trim();
       }
     } catch { /* An incomplete event is not a diagnostic. */ }
   }
@@ -73,36 +90,24 @@ function messageText(message: any): string {
   return message.content.map((part: any) => part?.type === "text" ? String(part.text ?? "") : "").filter(Boolean).join("\n");
 }
 
-export async function runPiWorker(options: {
+/** Shared spawn, watchdog, process-tree and private-log machinery for JSON-event workers. */
+async function runEventWorker(options: {
   cwd: string;
-  prompt: string;
+  invocation: { command: string; args: string[] };
   model?: string;
-  thinking?: string;
-  tools?: string[];
-  onText?: (text: string) => void;
-  onActivity?: (text: string) => void;
+  onEvent: (event: any, activeTools: Map<string, number>) => void;
+  finalState: () => { assistantText: string; workerError?: string };
   idleTimeoutMs?: number;
   toolTimeoutMs?: number;
   killGraceMs?: number;
-  invocation?: { command: string; args: string[] };
 }): Promise<ProcessResult> {
-  const args = [
-    "--mode", "json", "-p", "--no-session",
-    "--no-extensions", "--no-skills", "--no-prompt-templates",
-  ];
-  if (options.model) args.push("--model", options.model);
-  if (options.thinking) args.push("--thinking", options.thinking);
-  if (options.tools) args.push("--tools", options.tools.join(","));
-  args.push(options.prompt);
-
   const idleMs = options.idleTimeoutMs ?? Number(process.env.RALPHEX_WORKER_IDLE_TIMEOUT_MS ?? 600000);
   const toolMs = options.toolTimeoutMs ?? Number(process.env.RALPHEX_WORKER_TOOL_TIMEOUT_MS ?? 0);
   for (const value of [idleMs, toolMs]) if (!Number.isFinite(value) || value < 0) throw new Error("Worker timeouts must be nonnegative milliseconds (0 disables)");
   const log = createWorkerLog();
   const logPath = log.path;
-  const invocation = options.invocation ?? piInvocation(args);
   return new Promise((resolve) => {
-    const child = spawn(invocation.command, invocation.args, {
+    const child = spawn(options.invocation.command, options.invocation.args, {
       cwd: options.cwd,
       shell: false,
       detached: process.platform !== "win32",
@@ -111,17 +116,15 @@ export async function runPiWorker(options: {
     let stdout = "";
     let stderr = "";
     let buffer = "";
-    let assistantText = "";
-    let workerError: string | undefined;
     let terminalError: string | undefined;
     let lastActivity = Date.now();
-    const tools = new Map<string, number>();
+    const activeTools = new Map<string, number>();
     const tree = processTree(child, options.killGraceMs, (message) => { stderr += `${message}\n`; });
     const timer = setInterval(() => {
       if (terminalError) return;
       const now = Date.now();
-      const toolExpired = toolMs > 0 && [...tools.values()].some((start) => now - start >= toolMs);
-      if (toolExpired || (tools.size === 0 && idleMs > 0 && now - lastActivity >= idleMs)) {
+      const toolExpired = toolMs > 0 && [...activeTools.values()].some((start) => now - start >= toolMs);
+      if (toolExpired || (activeTools.size === 0 && idleMs > 0 && now - lastActivity >= idleMs)) {
         terminalError = `watchdog: ${toolExpired ? "tool execution" : "worker inactivity"} timeout (${toolExpired ? toolMs : idleMs}ms)`;
         tree.stop();
       }
@@ -132,7 +135,8 @@ export async function runPiWorker(options: {
       finished = true;
       clearInterval(timer);
       tree.dispose();
-      const result = { code, stdout, stderr, assistantText, workerError: terminalError ?? workerError, logPath };
+      const state = options.finalState();
+      const result = { code, stdout, stderr, assistantText: state.assistantText, workerError: terminalError ?? state.workerError, logPath };
       try {
         log.finish({ ...result, cwd: options.cwd, model: options.model });
       } catch (error) {
@@ -144,34 +148,7 @@ export async function runPiWorker(options: {
     const consume = (line: string) => {
       if (!line.trim()) return;
       try {
-        const event = JSON.parse(line);
-        const acceptMessage = (message: any) => {
-          if (message?.role !== "assistant") return;
-          workerError = message.errorMessage || (["error", "aborted"].includes(message.stopReason) ? `assistant stopReason=${message.stopReason}` : undefined);
-          assistantText = messageText(message);
-          if (assistantText) options.onText?.(assistantText);
-        };
-        if (event.type === "message_end") acceptMessage(event.message);
-        if (event.type === "agent_end") {
-          const last = event.messages?.filter((message: any) => message.role === "assistant").at(-1);
-          if (last) acceptMessage(last);
-        }
-        if (event.type === "message_update" && event.assistantMessageEvent?.type === "error") {
-          const update = event.assistantMessageEvent;
-          workerError = update.error?.errorMessage || update.reason || "provider stream error";
-        }
-        if (event.type === "auto_retry_end" && !event.success) workerError = event.finalError || "automatic retry exhausted";
-        if (event.type === "compaction_end" && (event.errorMessage || event.aborted)) workerError = event.errorMessage || "compaction aborted";
-        if (event.type === "tool_execution_end") tools.delete(String(event.toolCallId ?? "tool"));
-        if (event.type === "tool_execution_start") {
-          tools.set(String(event.toolCallId ?? "tool"), Date.now());
-          const name = String(event.toolName ?? "tool");
-          const input = event.args ?? event.input ?? {};
-          const detail = name === "bash"
-            ? String(input.command ?? "")
-            : String(input.path ?? input.file_path ?? "");
-          options.onActivity?.(detail ? `${name}: ${detail}` : name);
-        }
+        options.onEvent(JSON.parse(line), activeTools);
       } catch {
         // Keep malformed/non-event output in stdout for diagnostics.
       }
@@ -198,6 +175,125 @@ export async function runPiWorker(options: {
       if (buffer.trim()) consume(buffer);
       finish(code ?? 1);
     });
+  });
+}
+
+export async function runPiWorker(options: WorkerOptions): Promise<ProcessResult> {
+  const args = [
+    "--mode", "json", "-p", "--no-session",
+    "--no-extensions", "--no-skills", "--no-prompt-templates",
+  ];
+  if (options.model) args.push("--model", options.model);
+  if (options.thinking) args.push("--thinking", options.thinking);
+  if (options.tools) args.push("--tools", options.tools.join(","));
+  args.push(options.prompt);
+
+  let assistantText = "";
+  let workerError: string | undefined;
+  const acceptMessage = (message: any) => {
+    if (message?.role !== "assistant") return;
+    workerError = message.errorMessage || (["error", "aborted"].includes(message.stopReason) ? `assistant stopReason=${message.stopReason}` : undefined);
+    assistantText = messageText(message);
+    if (assistantText) options.onText?.(assistantText);
+  };
+  return runEventWorker({
+    cwd: options.cwd,
+    invocation: options.invocation ?? piInvocation(args),
+    model: options.model,
+    idleTimeoutMs: options.idleTimeoutMs,
+    toolTimeoutMs: options.toolTimeoutMs,
+    killGraceMs: options.killGraceMs,
+    onEvent: (event, activeTools) => {
+      if (event.type === "message_end") acceptMessage(event.message);
+      if (event.type === "agent_end") {
+        const last = event.messages?.filter((message: any) => message.role === "assistant").at(-1);
+        if (last) acceptMessage(last);
+      }
+      if (event.type === "message_update" && event.assistantMessageEvent?.type === "error") {
+        const update = event.assistantMessageEvent;
+        workerError = update.error?.errorMessage || update.reason || "provider stream error";
+      }
+      if (event.type === "auto_retry_end" && !event.success) workerError = event.finalError || "automatic retry exhausted";
+      if (event.type === "compaction_end" && (event.errorMessage || event.aborted)) workerError = event.errorMessage || "compaction aborted";
+      if (event.type === "tool_execution_end") activeTools.delete(String(event.toolCallId ?? "tool"));
+      if (event.type === "tool_execution_start") {
+        activeTools.set(String(event.toolCallId ?? "tool"), Date.now());
+        const name = String(event.toolName ?? "tool");
+        const input = event.args ?? event.input ?? {};
+        const detail = name === "bash"
+          ? String(input.command ?? "")
+          : String(input.path ?? input.file_path ?? "");
+        options.onActivity?.(detail ? `${name}: ${detail}` : name);
+      }
+    },
+    finalState: () => ({ assistantText, workerError }),
+  });
+}
+
+/** One isolated `opencode run` per attempt: a fresh session without --continue/--session/--worktree and no secrets in argv. */
+export async function runOpenCodeWorker(options: WorkerOptions): Promise<ProcessResult> {
+  if (!options.model) throw new Error("OpenCode worker requires --model opencode/<name>");
+  const invocation = options.invocation ?? {
+    command: "opencode",
+    args: ["run", "--model", options.model, "--format", "json", "--auto", options.prompt],
+  };
+  const textParts: { id: string; text: string }[] = [];
+  let workerError: string | undefined;
+  return runEventWorker({
+    cwd: options.cwd,
+    invocation,
+    model: options.model,
+    idleTimeoutMs: options.idleTimeoutMs,
+    toolTimeoutMs: options.toolTimeoutMs,
+    killGraceMs: options.killGraceMs,
+    onEvent: (event, activeTools) => {
+      if (!event || typeof event !== "object") return;
+      const part = event.part;
+      if (event.type === "text" && part?.type === "text" && typeof part.text === "string" && part.text) {
+        // Streaming updates reuse the part id; only the latest text of each part counts.
+        const id = String(part.id ?? `text-${textParts.length}`);
+        const existing = textParts.find((candidate) => candidate.id === id);
+        if (existing) existing.text = part.text;
+        else textParts.push({ id, text: part.text });
+        const text = textParts.map((candidate) => candidate.text).filter(Boolean).join("\n").trim();
+        // A text part after an error event means OpenCode recovered; only a final error stays a failure.
+        workerError = undefined;
+        if (text) options.onText?.(text);
+        return;
+      }
+      if (event.type === "error") {
+        const message = typeof event.error?.message === "string" && event.error.message.trim()
+          ? event.error.message.trim()
+          : typeof event.error?.type === "string" && event.error.type.trim()
+            ? event.error.type.trim()
+            : typeof event.message === "string" && event.message.trim() ? event.message.trim() : "";
+        workerError = message || "opencode reported an error event";
+        return;
+      }
+      if (event.type === "tool_use" && part?.type === "tool") {
+        const id = String(part.id ?? part.messageID ?? "tool");
+        const status = String(part.state?.status ?? "running");
+        if (status === "completed" || status === "error") {
+          activeTools.delete(id);
+          return;
+        }
+        if (!activeTools.has(id)) {
+          activeTools.set(id, Date.now());
+          const name = String(part.tool ?? "tool");
+          const input = part.state?.input ?? {};
+          const detail = String(input.command ?? input.path ?? input.file_path ?? "");
+          options.onActivity?.(detail ? `${name}: ${detail}` : name);
+        }
+      }
+    },
+    finalState: () => {
+      const assistantText = textParts.map((candidate) => candidate.text).filter(Boolean).join("\n").trim();
+      return {
+        assistantText,
+        // A missing or non-text final answer is never a silent success, even at exit code zero.
+        workerError: workerError ?? (assistantText ? undefined : "opencode produced no assistant text"),
+      };
+    },
   });
 }
 
