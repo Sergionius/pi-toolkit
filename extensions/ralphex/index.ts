@@ -1522,7 +1522,7 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.registerCommand("ralphex-exec", {
-    description: "Execute with the saved exec model; --default uses the current model; supports --auto and --model provider/model",
+    description: "Execute with the saved exec model; --default uses the current model; supports --auto, --model provider/model, and --engine opencode --model opencode/<name> with --auto",
     handler: async (args, ctx) => commandBoundary(
       pi,
       ctx,
