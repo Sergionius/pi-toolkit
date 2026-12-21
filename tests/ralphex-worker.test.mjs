@@ -98,8 +98,9 @@ test('watchdog kills silent worker',async()=>{
 });
 test('silent active tool is not idle, but separate tool deadline is enforced',async()=>{
   const start={type:'tool_execution_start',toolCallId:'1',toolName:'bash',args:{command:'sleep'}};
-  const result=await worker([start],`setTimeout(()=>console.log(JSON.stringify({type:'tool_execution_end',toolCallId:'1'})),250)`,{idleTimeoutMs:100});
-  const timed=await worker([start],'setInterval(()=>{},1000)',{idleTimeoutMs:100,toolTimeoutMs:200,killGraceMs:50});
+  // Allow slow CI process startup; verify the active tool outlives the idle window.
+  const result=await worker([start],`setTimeout(()=>console.log(JSON.stringify({type:'tool_execution_end',toolCallId:'1'})),1250)`,{idleTimeoutMs:1000});
+  const timed=await worker([start],'setInterval(()=>{},1000)',{idleTimeoutMs:1000,toolTimeoutMs:1500,killGraceMs:50});
   try { assert.equal(result.workerError,undefined); assert.match(timed.workerError,/tool execution timeout/); }
   finally {await cleanup(result); await cleanup(timed);}
 });
