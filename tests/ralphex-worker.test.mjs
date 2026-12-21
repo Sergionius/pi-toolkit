@@ -4,10 +4,14 @@ import { readFile, stat, rm } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { createJiti } from 'jiti';
 const jiti = createJiti(import.meta.url);
-const { runPiWorker, taskFailures, workerDiagnostic } = await jiti.import(resolve('extensions/ralphex/process.ts'));
+const { runPiWorker, runOpenCodeWorker, taskFailures, workerDiagnostic } = await jiti.import(resolve('extensions/ralphex/process.ts'));
 const message = (stopReason, errorMessage, text = '') => ({type:'message_end',message:{role:'assistant',stopReason,errorMessage,content:[{type:'text',text}]}});
 async function worker(events, extra = '', options = {}) {
   return runPiWorker({cwd:process.cwd(),prompt:'test',idleTimeoutMs:2000,...options,invocation:{command:process.execPath,args:['-e', events.map(e => `console.log(${JSON.stringify(JSON.stringify(e))});`).join('\n') + extra]}});
+}
+function opencodeEvent(event) { return `console.log(${JSON.stringify(JSON.stringify(event))});`; }
+async function opencodeWorker(events, extra = '', options = {}) {
+  return runOpenCodeWorker({cwd:process.cwd(),prompt:'test',model:'opencode/synthetic-model',idleTimeoutMs:2000,...options,invocation:{command:process.execPath,args:['-e', events.map(opencodeEvent).join('\n') + extra]}});
 }
 async function cleanup(result) { await rm(dirname(result.logPath), {recursive:true,force:true}); }
 for (const reason of ['error','aborted']) test(`${reason} JSON with exit zero is a worker failure`, async () => {
@@ -98,4 +102,72 @@ test('silent active tool is not idle, but separate tool deadline is enforced',as
   const timed=await worker([start],'setInterval(()=>{},1000)',{idleTimeoutMs:100,toolTimeoutMs:200,killGraceMs:50});
   try { assert.equal(result.workerError,undefined); assert.match(timed.workerError,/tool execution timeout/); }
   finally {await cleanup(result); await cleanup(timed);}
+});
+
+test('opencode worker refuses to run without an explicit model',async()=>{
+  await assert.rejects(()=>runOpenCodeWorker({cwd:process.cwd(),prompt:'x'}),/requires --model opencode\//);
+});
+
+test('opencode error JSON with exit zero is a worker failure',async()=>{
+  const result=await opencodeWorker([{type:'error',error:{type:'provider.no-route',message:'Model unavailable: opencode/missing'}}]);
+  try {
+    assert.equal(result.code,0);
+    assert.equal(result.workerError,'Model unavailable: opencode/missing');
+    assert.match(workerDiagnostic(result),/Model unavailable: opencode\/missing/);
+    assert.match(taskFailures(result,0,'a','b',[]).join(),/worker error/);
+  } finally {await cleanup(result);}
+});
+
+test('opencode text and tool events feed progress, activity, and recover transient errors',async()=>{
+  const events=[
+    {type:'step_start',part:{type:'step-start'}},
+    {type:'error',error:{message:'temporary failure'}},
+    {type:'tool_use',part:{id:'t1',type:'tool',tool:'bash',state:{status:'running',input:{command:'npm test'}}}},
+    {type:'tool_use',part:{id:'t1',type:'tool',tool:'bash',state:{status:'completed',input:{command:'npm test'},output:'ok'}}},
+    {type:'text',part:{id:'p1',type:'text',text:'<<<RALPHEX:PROGRESS>>>\n{"stage":"validation","text":"npm test"}\n<<<RALPHEX:END>>>'}},
+    {type:'step_finish',part:{type:'step-finish',reason:'stop'}},
+  ];
+  const texts=[]; const activities=[];
+  const result=await opencodeWorker(events,'',{onText:t=>texts.push(t),onActivity:a=>activities.push(a)});
+  try {
+    assert.equal(result.workerError,undefined,'a later text part must recover from an earlier error event');
+    assert.match(result.assistantText,/RALPHEX:PROGRESS/);
+    assert.match(texts.at(-1),/RALPHEX:PROGRESS/);
+    assert.deepEqual(activities,['bash: npm test']);
+    assert.deepEqual(taskFailures(result,0,'a','b',[]),[]);
+  } finally {await cleanup(result);}
+});
+
+test('opencode repeated text part ids replace earlier streaming text',async()=>{
+  const result=await opencodeWorker([
+    {type:'text',part:{id:'p1',type:'text',text:'partial'}},
+    {type:'text',part:{id:'p1',type:'text',text:'final answer'}},
+  ]);
+  try { assert.equal(result.assistantText,'final answer'); } finally {await cleanup(result);}
+});
+
+test('opencode run without assistant text is not a success',async()=>{
+  const result=await opencodeWorker([{type:'tool_use',part:{id:'t1',type:'tool',tool:'read',state:{status:'completed',input:{path:'x'},output:'data'}}}]);
+  try {
+    assert.equal(result.code,0);
+    assert.match(result.workerError,/no assistant text/);
+    assert.match(taskFailures(result,0,'a','b',[]).join(),/worker error/);
+  } finally {await cleanup(result);}
+});
+
+test('opencode failed tool output reaches the retry diagnostic',async()=>{
+  const result=await opencodeWorker([
+    {type:'tool_use',part:{id:'t1',type:'tool',tool:'bash',state:{status:'error',input:{command:'flutter analyze'},output:'error: compilation failed'}}},
+  ]);
+  try {
+    const diagnostic=workerDiagnostic(result,['no new commit']);
+    assert.match(diagnostic,/flutter analyze/);
+    assert.match(diagnostic,/compilation failed/);
+    assert.match(diagnostic,/diagnostic log:/);
+  } finally {await cleanup(result);}
+});
+
+test('opencode watchdog kills a silent worker and keeps its private log',async()=>{
+  const result=await opencodeWorker([],'setInterval(()=>{},1000)',{idleTimeoutMs:100,killGraceMs:50});
+  try { assert.match(result.workerError,/watchdog.*inactivity/); assert.ok(result.logPath); } finally {await cleanup(result);}
 });

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { runCdtRelease, type CdtReleaseResult, type ReleaseRequest } from "./cdt";
 import { appendExecutionNote, baseCommit, ensureBaseCommit, executionNotes, firstIncompleteTask, parseTasks, readPlan, writePlan } from "./plan";
 import { modelConfigPaths, readModelConfig, resolveModelConfig, writeModelConfig, type RalphexModelConfig } from "./model-config";
-import { runCommand, runPiWorker, taskFailures, workerDiagnostic } from "./process";
+import { runCommand, runOpenCodeWorker, runPiWorker, taskFailures, workerDiagnostic } from "./process";
 import { autonomousPlanPrompt, claudeReviewPrompt, fixerPrompt, parseClaudeReview, taskPrompt, type ClaudeFinding } from "./prompts";
 
 const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -27,6 +27,10 @@ type WorkflowOptions = {
   progressName?: string;
   statusDetail?: string;
   startedAt?: number;
+  /** Test seam: replaces the spawned worker without changing selection semantics. */
+  runWorker?: typeof runPiWorker;
+  /** Test seam: replaces the OpenCode CLI availability probe. */
+  checkOpenCode?: (root: string) => Promise<void>;
 };
 
 type TaskSummary = {
@@ -54,6 +58,7 @@ type ParsedCommandArgs = {
   requested: string;
   model?: string;
   defaultModel?: boolean;
+  engine?: "opencode";
   release?: ReleaseRequest;
 };
 
@@ -357,13 +362,19 @@ function parsePlanCommandArgs(args: string): ParsedPlanCommandArgs {
   return { auto, json, request: request.join(" ").trim(), ...(model ? { model } : {}), ...(defaultModel ? { defaultModel } : {}) };
 }
 
-function parseCommandArgs(args: string): ParsedCommandArgs {
+function parseEngine(value: string): "opencode" {
+  if (value.trim().toLowerCase() !== "opencode") throw new Error(`unknown --engine "${value}"; only opencode is supported`);
+  return "opencode";
+}
+
+function parseCommandArgs(args: string, allowEngine = false): ParsedCommandArgs {
   const tokens = commandTokens(args);
   const positional: string[] = [];
   const ids: string[] = [];
   let auto = false;
   let model: string | undefined;
   let defaultModel = false;
+  let engine: "opencode" | undefined;
   let pipeline: string | undefined;
   for (let index = 0; index < tokens.length; index++) {
     const token = tokens[index];
@@ -383,6 +394,18 @@ function parseCommandArgs(args: string): ParsedCommandArgs {
     if (token.startsWith("--model=")) {
       model = token.slice("--model=".length);
       if (!model) throw new Error("--model requires provider/model");
+      continue;
+    }
+    if (token === "--engine") {
+      const value = tokens[++index];
+      if (!value || value.startsWith("--")) throw new Error("--engine requires a value");
+      engine = parseEngine(value);
+      continue;
+    }
+    if (token.startsWith("--engine=")) {
+      const value = token.slice("--engine=".length);
+      if (!value) throw new Error("--engine requires a value");
+      engine = parseEngine(value);
       continue;
     }
     if (token === "--release") {
@@ -409,6 +432,13 @@ function parseCommandArgs(args: string): ParsedCommandArgs {
     }
     positional.push(token);
   }
+  // OpenCode execution is an autonomous /ralphex-exec feature; other commands must reject it early.
+  if (engine && !allowEngine) throw new Error("--engine is only supported by /ralphex-exec --auto");
+  if (engine) {
+    if (!auto) throw new Error("--engine opencode requires --auto");
+    if (defaultModel) throw new Error("--engine opencode requires an explicit --model opencode/<name>; --default is not supported");
+    if (!model?.startsWith("opencode/") || model === "opencode/") throw new Error("--engine opencode requires --model opencode/<name>");
+  }
   if (ids.length && !pipeline) throw new Error("--id requires --release <pipeline>");
   if (model && defaultModel) throw new Error("choose either --model or --default");
   return {
@@ -416,6 +446,7 @@ function parseCommandArgs(args: string): ParsedCommandArgs {
     requested: positional.join(" ").trim(),
     ...(model ? { model } : {}),
     ...(defaultModel ? { defaultModel } : {}),
+    ...(engine ? { engine } : {}),
     ...(pipeline ? { release: { pipeline, ids } } : {}),
   };
 }
@@ -424,13 +455,14 @@ async function resolvePlan(
   args: string,
   ctx: ExtensionCommandContext,
   purpose: "exec" | "review" | "loop" = "exec",
-): Promise<{ path: string; auto: boolean; model?: string; defaultModel?: boolean; release?: ReleaseRequest }> {
-  const parsed = parseCommandArgs(args);
+): Promise<{ path: string; auto: boolean; model?: string; defaultModel?: boolean; engine?: "opencode"; release?: ReleaseRequest }> {
+  const parsed = parseCommandArgs(args, purpose === "exec");
   if (parsed.requested) return {
     path: await resolveRequestedPlan(ctx.cwd, parsed.requested),
     auto: parsed.auto,
     model: parsed.model,
     defaultModel: parsed.defaultModel,
+    engine: parsed.engine,
     release: parsed.release,
   };
 
@@ -440,11 +472,11 @@ async function resolvePlan(
     : purpose === "review"
       ? "no executed plans awaiting review found in docs/plans/"
       : "no active plans found in docs/plans/");
-  if (plans.length === 1) return { path: plans[0], auto: parsed.auto, model: parsed.model, defaultModel: parsed.defaultModel, release: parsed.release };
+  if (plans.length === 1) return { path: plans[0], auto: parsed.auto, model: parsed.model, defaultModel: parsed.defaultModel, engine: parsed.engine, release: parsed.release };
   const labels = plans.map((path) => relative(ctx.cwd, path));
   const selected = await ctx.ui.select("Select a Ralphex plan", labels);
   if (!selected) throw new Error("plan selection cancelled");
-  return { path: plans[labels.indexOf(selected)], auto: parsed.auto, model: parsed.model, defaultModel: parsed.defaultModel, release: parsed.release };
+  return { path: plans[labels.indexOf(selected)], auto: parsed.auto, model: parsed.model, defaultModel: parsed.defaultModel, engine: parsed.engine, release: parsed.release };
 }
 
 export async function askTaskClarification(
@@ -539,6 +571,21 @@ function workerModel(ctx: ExtensionCommandContext): string | undefined {
   return ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : undefined;
 }
 
+export type EngineKind = "pi" | "opencode";
+
+export function workerKind(resolved: { engine?: "opencode" }): EngineKind {
+  return resolved.engine === "opencode" ? "opencode" : "pi";
+}
+
+/** Probes the OpenCode CLI itself; Pi model-registry auth does not apply to OpenCode free models. */
+export async function ensureOpenCodeAvailable(root: string): Promise<void> {
+  const result = await runCommand({ command: "opencode", args: ["--version"], cwd: root, timeoutMs: 60_000 });
+  if (result.code !== 0) {
+    const detail = result.stderr.trim() || result.stdout.trim() || "command not found";
+    throw new Error(`OpenCode CLI is not available: ${detail}. Install and authenticate OpenCode before using --engine opencode.`);
+  }
+}
+
 function formatWorkflowStatus(label: string, detail: string, width: number): string {
   return `${label}${" ".repeat(Math.max(1, width - label.length - detail.length))}${detail}`;
 }
@@ -592,7 +639,16 @@ async function executePlan(
   const resolved = await resolvePlan(rawArgs, ctx);
   if (resolved.release) throw new Error("--release is supported by /ralphex-review and /ralphex-loop, not /ralphex-exec");
   const root = await repositoryRoot(ctx.cwd);
-  const model = await resolveRalphexModel(ctx, root, "exec", resolved.model, resolved.defaultModel);
+  const engine = workerKind(resolved);
+  // Availability is proven before preflight so an unusable engine never modifies the plan or its ralphex-base marker.
+  if (engine === "opencode") {
+    await (options.checkOpenCode ?? ensureOpenCodeAvailable)(root);
+    if (!resolved.model) throw new Error("--engine opencode requires --model opencode/<name>");
+  }
+  // OpenCode models are resolved by the OpenCode CLI itself; Pi registry validation must not reject them.
+  const model = engine === "opencode"
+    ? resolved.model
+    : await resolveRalphexModel(ctx, root, "exec", resolved.model, resolved.defaultModel);
   const progressName = options.progressName ?? "Ralphex exec";
   setRalphexStatus(ctx, progressName, options.statusDetail ?? `${model ?? "default model"} · ${resolved.auto ? "auto" : "interactive"}`);
   const { base } = await ensureExecPreflight(ctx, resolved.path, resolved.auto);
@@ -603,13 +659,15 @@ async function executePlan(
   let completed = 0;
   let questions = 0;
   const summaries: TaskSummary[] = [];
+  const runWorker = options.runWorker ?? (engine === "opencode" ? runOpenCodeWorker : runPiWorker);
+  const workerLabel = engine === "opencode" ? "OpenCode" : "Pi";
   while (true) {
     const markdown = await readPlan(resolved.path);
     const task = firstIncompleteTask(markdown);
     if (!task) break;
 
     ctx.ui.notify(`Task ${task.number}: ${task.title}`, "info");
-    reportProgress(pi, ctx, `${progressName} · Task ${task.number}: ${task.title}`, "Starting fresh Pi worker…");
+    reportProgress(pi, ctx, `${progressName} · Task ${task.number}: ${task.title}`, `Starting fresh ${workerLabel} worker…`);
     let retryContext: string | undefined;
     let failures = 0;
     const attemptLogs: string[] = [];
@@ -619,11 +677,11 @@ async function executePlan(
       const before = await head(root);
       let progress: TaskProgress | undefined;
       const progressTitle = `${progressName} · Task ${task.number}: ${task.title}`;
-      const result = await runPiWorker({
+      const result = await runWorker({
         cwd: root,
         prompt: taskPrompt({ planPath: relative(root, resolved.path), task, auto: resolved.auto, retryContext }),
         model,
-        thinking: ctx.thinkingLevel,
+        thinking: engine === "opencode" ? undefined : ctx.thinkingLevel,
         onText: (text) => {
           const update = parseTaskProgress(text);
           if (update) {
@@ -679,7 +737,7 @@ async function executePlan(
         throw new Error(`Task ${task.number} failed after retry.\n${retryContext}\nAll attempt logs:\n${attemptLogs.join("\n")}`);
       }
       failures++;
-      ctx.ui.notify(`Task ${task.number} failed; retrying once in a fresh Pi context\n${retryContext}`, "warning");
+      ctx.ui.notify(`Task ${task.number} failed; retrying once in a fresh ${workerLabel} context\n${retryContext}`, "warning");
     }
   }
 
@@ -1464,7 +1522,7 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.registerCommand("ralphex-exec", {
-    description: "Execute with the saved exec model; --default uses the current model; supports --auto and --model provider/model",
+    description: "Execute with the saved exec model; --default uses the current model; supports --auto, --model provider/model, and --engine opencode --model opencode/<name> with --auto",
     handler: async (args, ctx) => commandBoundary(
       pi,
       ctx,
@@ -1489,6 +1547,7 @@ export {
   commitAndPushReleaseChanges,
   commitCompletedPlanMove,
   ensureExecPreflight,
+  ensureOpenCodeAvailable,
   executePlan,
   executionBranchName,
   formatTaskProgress,
@@ -1509,4 +1568,5 @@ export {
   saveGeneratedPlan,
   autonomousPlanReport,
   validateGeneratedPlan,
+  workerKind,
 };
