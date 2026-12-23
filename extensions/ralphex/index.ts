@@ -672,9 +672,10 @@ async function executePlan(
     let failures = 0;
     const attemptLogs: string[] = [];
     let taskDone = false;
+    // Baseline is captured once per task (not per attempt) so a retry passes when an earlier attempt already committed.
+    const before = await head(root);
 
     while (!taskDone) {
-      const before = await head(root);
       let progress: TaskProgress | undefined;
       const progressTitle = `${progressName} · Task ${task.number}: ${task.title}`;
       const result = await runWorker({
