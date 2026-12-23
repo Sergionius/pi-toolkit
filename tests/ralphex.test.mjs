@@ -1049,3 +1049,109 @@ test("ralphex opencode engine executes a task through one synthetic retry and sh
     await rm(temporary, { recursive: true, force: true });
   }
 });
+
+test("ralphex retry passes without a new commit when a previous attempt already committed", async () => {
+  const temporary = await mkdtemp(join(tmpdir(), "ralphex-retry-baseline-"));
+  const git = (...args) => execFileSync("git", args, { cwd: temporary, encoding: "utf8" }).trim();
+  try {
+    git("init", "-q");
+    git("config", "user.email", "ralphex@example.test");
+    git("config", "user.name", "Ralphex Test");
+    const repository = git("rev-parse", "--show-toplevel");
+    const plans = join(repository, "docs", "plans");
+    await mkdir(plans, { recursive: true });
+    // The plan file is git-ignored, so closing checkboxes never creates a commit.
+    await writeFile(join(repository, ".gitignore"), "docs/plans/\n", "utf8");
+    const plan = join(plans, "20260912-opencode-feature.md");
+    await writeFile(plan, singleTaskPlan, "utf8");
+    git("add", ".");
+    git("commit", "-qm", "initial");
+
+    const notifications = [];
+    const attempts = [];
+    const runWorker = async (workerOptions) => {
+      attempts.push(workerOptions);
+      if (attempts.length === 1) {
+        // First attempt implements the task and commits, but leaves the checkbox unclosed.
+        const feature = join(repository, "feature.txt");
+        await writeFile(feature, "implemented\n", "utf8");
+        git("add", "-A");
+        git("commit", "-qm", "feat: implemented in first attempt");
+        return { code: 0, stdout: "", stderr: "", assistantText: "Implemented but forgot to close the checkbox", logPath: join(temporary, "attempt-1.json") };
+      }
+      // Retry only closes the checkbox in the ignored plan file — no new commit.
+      const planPath = join(repository, "docs", "plans", "20260912-opencode-feature.md");
+      const markdown = await readFile(planPath, "utf8");
+      await writeFile(planPath, markdown.replace("- [ ] pending checkbox", "- [x] pending checkbox"), "utf8");
+      return {
+        code: 0,
+        stdout: "",
+        stderr: "",
+        assistantText: `<<<RALPHEX:SUMMARY>>>\n{"result":"closed the pending checkbox left by the first attempt","sideEffects":[],"limitations":[]}\n<<<RALPHEX:END>>>\n<<<RALPHEX:TASK_DONE>>>`,
+        logPath: join(temporary, "attempt-2.json"),
+      };
+    };
+    const result = await ralphex.executePlan(
+      { events: { emit() {} }, sendMessage() {} },
+      { cwd: repository, ui: { notify: (message) => notifications.push(message), setWidget() {}, setStatus() {} } },
+      `--auto --engine opencode --model opencode/deepseek-v4.1-flash-free ${relative(repository, plan)}`,
+      { progressName: "Ralphex exec test", checkOpenCode: async () => {}, runWorker },
+    );
+
+    assert.equal(result.tasksCompleted, 1);
+    assert.equal(attempts.length, 2);
+    assert.match(attempts[1].prompt, /Previous attempt diagnostics/);
+    assert.match(attempts[1].prompt, /unclosed checkboxes/);
+    assert.ok(!attempts[1].prompt.includes("no new commit"));
+    const retryNotice = notifications.find((message) => message.includes("retrying once in a fresh OpenCode context"));
+    assert.ok(retryNotice);
+    assert.match(retryNotice, /unclosed checkboxes/);
+    assert.ok(notifications.some((message) => message.includes("Task 1 completed")));
+    assert.equal(git("status", "--porcelain"), "");
+    assert.match(git("log", "-1", "--pretty=%s"), /implemented in first attempt/);
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+test("ralphex task fails after retry when no attempt creates a commit", async () => {
+  const temporary = await mkdtemp(join(tmpdir(), "ralphex-no-commit-fail-"));
+  const git = (...args) => execFileSync("git", args, { cwd: temporary, encoding: "utf8" }).trim();
+  try {
+    git("init", "-q");
+    git("config", "user.email", "ralphex@example.test");
+    git("config", "user.name", "Ralphex Test");
+    const repository = git("rev-parse", "--show-toplevel");
+    const plans = join(repository, "docs", "plans");
+    await mkdir(plans, { recursive: true });
+    const plan = join(plans, "20260912-opencode-feature.md");
+    await writeFile(plan, singleTaskPlan, "utf8");
+    git("add", ".");
+    git("commit", "-qm", "initial");
+
+    const notifications = [];
+    const attempts = [];
+    const runWorker = async (workerOptions) => {
+      attempts.push(workerOptions);
+      // Neither attempt commits or closes the checkbox.
+      return { code: 0, stdout: "", stderr: "", assistantText: `Attempt ${attempts.length} did nothing`, logPath: join(temporary, `attempt-${attempts.length}.json`) };
+    };
+    await assert.rejects(
+      ralphex.executePlan(
+        { events: { emit() {} }, sendMessage() {} },
+        { cwd: repository, ui: { notify: (message) => notifications.push(message), setWidget() {}, setStatus() {} } },
+        `--auto --engine opencode --model opencode/deepseek-v4.1-flash-free ${relative(repository, plan)}`,
+        { progressName: "Ralphex exec test", checkOpenCode: async () => {}, runWorker },
+      ),
+      (error) => {
+        assert.match(error.message, /Task 1 failed after retry/);
+        assert.match(error.message, /no new commit/);
+        return true;
+      },
+    );
+    assert.equal(attempts.length, 2);
+    assert.ok(notifications.some((message) => message.includes("retrying once in a fresh OpenCode context") && message.includes("no new commit")));
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
