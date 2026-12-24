@@ -13,6 +13,7 @@ Requires Pi, Node.js 22.19 or newer, and Git (for the Git source). Only install 
 
 ```text
 /commit                                       # local Conventional Commit, never pushes
+/context                                      # local context-window usage estimate
 /ralphex-plan add retries to the upload job   # conversational plan in docs/plans/
 /duo fix the login error                      # Pi implements, Claude reviews via Orca
 /pi-toolkit-doctor                            # check what the toolkit installed
@@ -27,6 +28,7 @@ Requires Pi, Node.js 22.19 or newer, and Git (for the Git source). Only install 
 | `backlog-choice.ts` | Interactive choice menu for the backlog skill | `backlog_choice` tool |
 | `btw/` | Independent side conversations over the current session | `/btw [question]` |
 | `recap.ts` | Concise context recap with opt-in resume assistance | `/recap`, `/recap refresh`, `/recap auto on|off|status` |
+| `context/` | Local context-window usage visualization; no model request | `/context` |
 | `verify` skill | Verify observable application behavior through a safe local scenario | `/verify [scenario]` |
 | `codex-accounts.ts` | Local multi-account manager for OpenAI/Codex OAuth profiles | `/codex-account-save`, `/codex-account-list`, `/codex-account-current`, `/codex-account-switch`, `/codex-account-remove` |
 | `codex-status.ts` | Codex usage/rate-limit status and reset-credit spending | `/codex-status`, `/codex-reset-limit` (+ aliases `/codex-usage`, `/codex-reset`) |
@@ -85,6 +87,7 @@ The default installation loads all toolkit resources. To load fewer, replace the
 | Fleet coordination | `+extensions/pi-fleet.ts` |
 | Independent side questions | `+extensions/btw/index.ts` |
 | Context recap | `+extensions/recap.ts` |
+| Context usage | `+extensions/context/index.ts` |
 | Verify application behavior | enable the `verify` skill and `verify.md` prompt |
 | Toolkit doctor | `+extensions/toolkit.ts` |
 
@@ -206,7 +209,7 @@ Environment variables (values are never stored in this repository):
 
 `config/settings.example.json` documents sanitized defaults and is never copied over the active Pi settings automatically.
 
-Command boundaries worth knowing: `/later` without arguments opens a task menu for creating, running, editing, rescheduling, or cancelling tasks; `/later cancel` opens a task picker, while `/later cancel all` remains an explicit immediate action. `/btw` runs an independent request without waiting for or adding to the main agent queue; Esc only closes the overlay, Ctrl+C cancels the side request, and Ctrl+Y pastes the selected dialog into the editor without submitting it. Side dialogs stay in memory for the current session only (up to 20 dialogs and a bounded total size). `/recap` displays a separate, concise summary and caches it until the active branch changes; `refresh` forces a new request. Automatic recap is off by default and only runs after `/recap auto on`, when a resumed session has been inactive for at least 30 minutes. It never blocks the new user message. `/commit` lists untracked files in a warning before staging and never pushes; a Codex reset-credit request (`/codex-reset-limit`) is never retried automatically because a timeout may still have consumed the credit; Figma exports cache in the private toolkit directory (`~/.pi/agent/cache/figma/` or `PI_CODING_AGENT_DIR`), never in the working repository, and the last good generation stays readable if a refresh fails; `/later` is in-memory only — switching or forking sessions, shutdown, or `/reload` clears its tasks.
+Command boundaries worth knowing: `/later` without arguments opens a task menu for creating, running, editing, rescheduling, or cancelling tasks; `/later cancel` opens a task picker, while `/later cancel all` remains an explicit immediate action. `/btw` runs an independent request without waiting for or adding to the main agent queue; Esc only closes the overlay, Ctrl+C cancels the side request, and Ctrl+Y pastes the selected dialog into the editor without submitting it. Side dialogs stay in memory for the current session only (up to 20 dialogs and a bounded total size). `/recap` displays a separate, concise summary and caches it until the active branch changes; `refresh` forces a new request. Automatic recap is off by default and only runs after `/recap auto on`, when a resumed session has been inactive for at least 30 minutes. It never blocks the new user message. `/context` reads Pi's public context-usage estimate and the active compaction-aware transcript locally; its category breakdown is approximate, may contain an unallocated portion, and shows unknown rather than zero after compaction until Pi reports fresh usage. It never calls a model, runs `/compact`, or prints full tool output. `/commit` lists untracked files in a warning before staging and never pushes; a Codex reset-credit request (`/codex-reset-limit`) is never retried automatically because a timeout may still have consumed the credit; Figma exports cache in the private toolkit directory (`~/.pi/agent/cache/figma/` or `PI_CODING_AGENT_DIR`), never in the working repository, and the last good generation stays readable if a refresh fails; `/later` is in-memory only — switching or forking sessions, shutdown, or `/reload` clears its tasks.
 
 ## Update and uninstall
 

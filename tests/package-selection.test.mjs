@@ -62,6 +62,7 @@ test("selection example names real entry points exposed by the package manifest"
     "extensions/codex-accounts.ts",
     "extensions/codex-status.ts",
     "extensions/commit.ts",
+    "extensions/context/index.ts",
     "extensions/figma-context.ts",
     "extensions/later.ts",
     "extensions/orca-ralphex-status.ts",

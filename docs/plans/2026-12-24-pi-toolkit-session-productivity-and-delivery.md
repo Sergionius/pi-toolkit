@@ -139,6 +139,8 @@
 - Task 5 validation found that `tests/package-load.test.mjs` hard-coded the pre-Task-5 prompt list; updated that in-scope fixture to include the required `simplify.md` prompt.
 - Task 5 added the `/simplify` prompt and `simplify` skill with scoped normal and read-only check workflows, plus focused coverage in `tests/simplify.test.mjs` and README documentation. Verified with `node --test tests/simplify.test.mjs tests/duo.test.mjs`, `node --test tests/package-load.test.mjs tests/package-selection.test.mjs`, and `npm test` (185 tests and wrapper check passed).
 - Task 6 added the `/verify` prompt and skill. The skill infers scope from task changes and optional scenarios, selects safe project-specific behavioral checks, distinguishes observed evidence from assumptions, reports `PASS`/`FAIL`/`BLOCKED`/`NOT RUN`, avoids irreversible actions and automatic fixes, and cleans up temporary verification processes. Verified with `node --test tests/simplify.test.mjs tests/verify.test.mjs tests/duo.test.mjs` (10 tests passed).
+- Task 7 added local `/context` using `ctx.getContextUsage()` and the Task 1 compaction-aware snapshot. The visualization labels its distribution as approximate, omits tool-result contents, and never calls a model or `/compact`. Entry-point checks and README were updated; the package-load fixture was also synchronized with the previously added `verify.md`.
+- Verified with `node --test tests/context.test.mjs tests/package-load.test.mjs tests/package-selection.test.mjs` and `npm test` (191 tests and the wrapper check passed).
 
 ### Task 2: Реализовать `/btw` с независимым диалогом поверх текущей сессии
 
@@ -270,19 +272,19 @@
 - Modify: `tests/package-selection.test.mjs`
 - Modify: `README.md`
 
-- [ ] Зарегистрировать `/context` как локальную команду без обращения к модели.
-- [ ] Получать общий размер окна, оценку использованных токенов и процент заполнения через `ctx.getContextUsage()`.
-- [ ] Обрабатывать отсутствующие данные и `null` после compaction без отображения ложного нулевого потребления.
-- [ ] Использовать общий механизм получения актуального контекста из Task 1.
-- [ ] Рассчитывать приблизительный вклад системного промпта, описаний инструментов, пользовательских сообщений, ответов модели и результатов инструментов.
-- [ ] Показывать вклад skills отдельно только при возможности надёжного выделения соответствующей части контекста.
-- [ ] Исключить двойной учёт вложенных инструкций и не складывать несовместимые оценки как точное общее значение.
-- [ ] Отмечать расчётные значения как приблизительные и отдельно показывать нераспределённую часть контекста.
-- [ ] Реализовать адаптивную диаграмму заполнения окна и список крупнейших потребителей.
-- [ ] Для результатов инструментов показывать название команды, безопасное краткое описание и оценку размера без вывода секретов и полного содержимого.
-- [ ] Добавить локальные рекомендации по уменьшению расхода контекста без автоматического выполнения `/compact`.
-- [ ] Проверить пустую историю, неизвестное потребление, большие ответы инструментов, compaction и отсутствие двойного учёта.
-- [ ] Обновить проверки пакета и документацию.
+- [x] Зарегистрировать `/context` как локальную команду без обращения к модели.
+- [x] Получать общий размер окна, оценку использованных токенов и процент заполнения через `ctx.getContextUsage()`.
+- [x] Обрабатывать отсутствующие данные и `null` после compaction без отображения ложного нулевого потребления.
+- [x] Использовать общий механизм получения актуального контекста из Task 1.
+- [x] Рассчитывать приблизительный вклад системного промпта, описаний инструментов, пользовательских сообщений, ответов модели и результатов инструментов.
+- [x] Показывать вклад skills отдельно только при возможности надёжного выделения соответствующей части контекста.
+- [x] Исключить двойной учёт вложенных инструкций и не складывать несовместимые оценки как точное общее значение.
+- [x] Отмечать расчётные значения как приблизительные и отдельно показывать нераспределённую часть контекста.
+- [x] Реализовать адаптивную диаграмму заполнения окна и список крупнейших потребителей.
+- [x] Для результатов инструментов показывать название команды, безопасное краткое описание и оценку размера без вывода секретов и полного содержимого.
+- [x] Добавить локальные рекомендации по уменьшению расхода контекста без автоматического выполнения `/compact`.
+- [x] Проверить пустую историю, неизвестное потребление, большие ответы инструментов, compaction и отсутствие двойного учёта.
+- [x] Обновить проверки пакета и документацию.
 
 ### Task 8: Реализовать `/focus` через публичный TUI API Pi
 
