@@ -140,12 +140,12 @@ test("ralphex bundles its own Claude wrapper without the standalone ask-claude s
   assert.doesNotMatch(wrapperText, /--dangerously-skip-permissions/);
 });
 
-test("prompts directory contains only duo and discuss", async () => {
+test("prompts directory contains the bundled prompt templates", async () => {
   const manifest = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
   const files = (await readdir(join(root, "prompts"))).filter((name) => name.endsWith(".md")).sort();
 
   assert.deepEqual(manifest.pi.prompts, ["./prompts"]);
-  assert.deepEqual(files, ["discuss.md", "duo.md"]);
+  assert.deepEqual(files, ["discuss.md", "duo.md", "simplify.md"]);
   assert.ok(!existsSync(join(root, "prompts", "auto.md")), "the standalone /auto prompt must be removed");
   assert.ok(!existsSync(join(root, "prompts", "parallel.md")), "the standalone /parallel prompt must be removed");
   assert.ok(!existsSync(join(root, "prompts", "fleet-work.md")), "the standalone /fleet-work prompt must be removed");

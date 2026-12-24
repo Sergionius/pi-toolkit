@@ -39,7 +39,9 @@ Requires Pi, Node.js 22.19 or newer, and Git (for the Git source). Only install 
 
 ## Prompts
 
-Both prompts work in any Pi project with Orca and a configured Claude agent. They load Orca's `orchestration` skill and version-matched CLI guide instead of their own command reference; missing Orca or Claude is reported as a blocker, not silently replaced. Both require a task; an empty invocation starts nothing.
+`/simplify [--check] [path]` loads the bundled `simplify` skill. It analyzes the current task's staged, unstaged, and related new files by default; an explicit path narrows the scope. Normal mode makes only confirmed behavior-preserving edits and runs applicable existing checks. `--check` is strictly read-only and reports findings without changing files. It does not require Orca, Claude Code, or additional agents.
+
+Both collaboration prompts work in any Pi project with Orca and a configured Claude agent. They load Orca's `orchestration` skill and version-matched CLI guide instead of their own command reference; missing Orca or Claude is reported as a blocker, not silently replaced. Both require a task; an empty invocation starts nothing.
 
 ### `/duo` — implement and review
 
@@ -60,6 +62,7 @@ Pi and Claude investigate the question independently, then exchange arguments th
 ## Skills
 
 - `backlog` — Git-backed deferred-work list in each project's `docs/backlog/<slug>.md` (adapted from [cc-thingz](https://github.com/umputun/cc-thingz), MIT). Use `/skill:backlog [slug|--all]`; an optional `priority: p0 | p1 | p2` frontmatter field records known urgency. Cancelling the `backlog_choice` menu makes no changes; the skill does not fix items or commit without your authorization. Git is required.
+- `simplify` — scoped, behavior-preserving review and simplification of changed code; used by `/simplify [--check] [path]`.
 - `figma-to-css` — workflow for implementing screens from Figma.
 
 ## Load only what you need
@@ -69,6 +72,7 @@ The default installation loads all toolkit resources. To load fewer, replace the
 | Workflow | Add these paths |
 | --- | --- |
 | Ralphex planning and execution | `+extensions/plan/index.ts`, `+extensions/ralphex/index.ts` |
+| Simplify changed code | enable the `simplify` skill and `simplify.md` prompt |
 | Figma context | `+extensions/figma-context.ts` |
 | Codex accounts | `+extensions/codex-accounts.ts` |
 | Codex usage | `+extensions/codex-status.ts` |
