@@ -1,10 +1,13 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { aggregateInsights, renderInsights } from "./aggregate.ts";
 import { collectInsights, parseInsightsArgs } from "./collect.ts";
+import { writeInsightsReport } from "./report.ts";
 import { clearUsageEvents, recordUsageEvent, setUsageCollectionEnabled } from "../lib/usage-events.ts";
 
 export { aggregateInsights, renderInsights } from "./aggregate.ts";
 export { collectInsights, parseInsightsArgs } from "./collect.ts";
+export { renderInsightsHtml, readFeedbackRules, writeInsightsReport } from "./report.ts";
+export { buildRecommendations } from "./recommendations.ts";
 
 export default function (pi: ExtensionAPI) {
   setUsageCollectionEnabled(true);
@@ -27,7 +30,8 @@ export default function (pi: ExtensionAPI) {
       try {
         const options = parseInsightsArgs(trimmed, ctx.cwd);
         const summary = aggregateInsights(await collectInsights(options));
-        ctx.ui.notify(renderInsights(summary), "info");
+        const report = await writeInsightsReport(summary, { cwd: ctx.cwd });
+        ctx.ui.notify(`${renderInsights(summary)}\nHTML report: ${report.path}\nOpen it locally in a browser if desired.`, "info");
       } catch (error) {
         ctx.ui.notify(`Insights: ${error instanceof Error ? error.message : String(error)}`, "error");
       }
