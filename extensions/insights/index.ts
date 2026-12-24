@@ -19,6 +19,7 @@ export default function (pi: ExtensionAPI) {
   pi.registerCommand("insights", {
     description: "Show local, privacy-preserving Pi usage insights",
     handler: async (args, ctx) => {
+      recordCommandUsage(ctx, "insights");
       const trimmed = args.trim();
       if (trimmed === "off") { setUsageCollectionEnabled(false); ctx.ui.notify("Insights collection is off.", "info"); return; }
       if (trimmed === "on") { setUsageCollectionEnabled(true); ctx.ui.notify("Insights collection is on.", "info"); return; }

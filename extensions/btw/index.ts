@@ -2,6 +2,7 @@ import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-c
 import type { SideRequestContext } from "../lib/side-request.ts";
 import { completeSideRequest } from "../lib/side-request.ts";
 import { BtwOverlay, type BtwDialogView, type BtwOverlayAction, type BtwTurn } from "./overlay.ts";
+import { recordCommandUsage } from "../lib/usage-events.ts";
 
 const MAX_DIALOGS = 20;
 const MAX_MEMORY_CHARS = 200_000;
@@ -61,6 +62,7 @@ export default function (pi: ExtensionAPI) {
   pi.registerCommand("btw", {
     description: "Ask an independent side question without adding it to the main conversation",
     handler: async (args, ctx) => {
+      recordCommandUsage(ctx, "btw");
       if (ctx.mode !== "tui") {
         ctx.ui.notify("/btw requires interactive mode", "error");
         return;

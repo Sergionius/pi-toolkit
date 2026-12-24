@@ -1,7 +1,7 @@
 import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 export type UsageEvent = {
   id: string;
@@ -22,12 +22,27 @@ export function usageEventsPath(): string {
 export function setUsageCollectionEnabled(value: boolean): void { enabled = value; }
 export function isUsageCollectionEnabled(): boolean { return enabled; }
 
+/** Stable, non-reversible-enough identifier used instead of recording a workspace path. */
+export function usageProjectId(project: string): string {
+  return createHash("sha256").update(project).digest("hex").slice(0, 20);
+}
+
+export function recordCommandUsage(
+  context: { cwd?: string } | string,
+  name: string,
+  outcome?: UsageEvent["outcome"],
+): Promise<void> {
+  const project = typeof context === "string" ? context : context.cwd;
+  if (!project) return Promise.resolve();
+  return recordUsageEvent({ project, name, kind: "command", ...(outcome ? { outcome } : {}) });
+}
+
 export async function recordUsageEvent(input: Omit<UsageEvent, "id" | "timestamp"> & Partial<Pick<UsageEvent, "id" | "timestamp">>): Promise<void> {
   if (!enabled || process.env.PI_INSIGHTS_DISABLED === "1") return;
   const event: UsageEvent = {
     id: input.id || randomUUID(),
     timestamp: Number.isFinite(input.timestamp) ? input.timestamp! : Date.now(),
-    project: input.project,
+    project: usageProjectId(input.project),
     name: input.name,
     kind: input.kind,
     ...(input.outcome ? { outcome: input.outcome } : {}),

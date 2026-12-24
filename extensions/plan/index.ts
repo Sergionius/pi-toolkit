@@ -1,4 +1,5 @@
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import { recordCommandUsage } from "../lib/usage-events.ts";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { planSlug, PLAN_NAMING_INSTRUCTIONS } from "../ralphex/naming";
@@ -297,6 +298,7 @@ export default function (pi: ExtensionAPI) {
   pi.registerCommand("ralphex-plan", {
     description: "Create an implementation plan using the saved plan model; --default uses the current model; supports --model and --auto [--json]",
     handler: async (args, ctx) => {
+      recordCommandUsage(ctx, "ralphex-plan");
       if (/(?:^|\s)--auto(?:\s|$)/.test(args)) {
         await startAutonomousRalphexPlan(pi, ctx, args);
         return;

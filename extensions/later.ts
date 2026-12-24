@@ -1,4 +1,5 @@
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import { recordCommandUsage } from "./lib/usage-events.ts";
 
 const UNIT_MS: Record<string, number> = { h: 3_600_000, m: 60_000, s: 1_000 };
 const MAX_DELAY_MS = 24 * UNIT_MS.h;
@@ -279,6 +280,7 @@ export default function (pi: ExtensionAPI) {
   pi.registerCommand("later", {
     description: "Run a command or send a message after a delay, e.g. /later 30m /ralphex-exec plan.md",
     handler: async (args, ctx) => {
+      recordCommandUsage(ctx, "later");
       latestUi = ctx.ui ?? null; context = ctx;
       if (!args.trim()) { await interactiveMenu(ctx.ui); return; }
       const plan = parseLaterArgs(args);

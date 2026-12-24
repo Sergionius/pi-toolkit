@@ -4,6 +4,7 @@ import { fleetRoot, listLocks } from "../lib/fleet-core";
 import { hasCdtConfig, discoverShipPipelines, cdtPreview, describeShipPipeline, runShipCdt, type ShipCdtRequest } from "./cdt";
 import { inspectRepository, makeDeliveryLink, selectRemote, snapshotKey, targetBranch, formatChanges, pushBranch, type RepositoryInfo } from "./git";
 import type { CdtPipelineAnalysis, CdtRunner } from "../lib/cdt-preflight";
+import { recordCommandUsage } from "../lib/usage-events.ts";
 
 export type ShipMode = "push" | "pr";
 type ShipChoice = { mode: ShipMode; test: boolean; deliver: boolean; ids: string[]; pipeline?: string };
@@ -201,6 +202,7 @@ export default function (pi: ExtensionAPI) {
   pi.registerCommand("ship", {
     description: "Safely deliver Git changes and optionally run a CDT test build",
     handler: async (args, ctx) => {
+      recordCommandUsage(ctx, "ship");
       await ctx.waitForIdle();
       try {
         const parsed = parseShipArgs(args);

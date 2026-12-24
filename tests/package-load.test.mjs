@@ -116,6 +116,7 @@ test("all extension entry points load and register expected commands once", asyn
     "recap",
     "context",
     "focus",
+    "insights",
     "ship",
     "codex-status",
     "commit",

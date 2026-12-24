@@ -1,4 +1,5 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { recordCommandUsage } from "./lib/usage-events.ts";
 
 type ToolEvent = {
   toolCallId: string;
@@ -161,6 +162,7 @@ export default function (pi: ExtensionAPI) {
   pi.registerCommand("focus", {
     description: "Toggle compact tool output and show current work statistics",
     handler: async (args, ctx) => {
+      recordCommandUsage(ctx, "focus");
       const action = parseFocusArgs(args);
       if (action === "status") {
         ctx.ui.notify(`Focus is ${enabled ? "on" : "off"}.`, "info");

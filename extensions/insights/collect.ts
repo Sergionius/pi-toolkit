@@ -1,5 +1,5 @@
 import { SessionManager, type SessionInfo, type SessionEntry } from "@earendil-works/pi-coding-agent";
-import { readUsageEvents, type UsageEvent } from "../lib/usage-events.ts";
+import { readUsageEvents, usageProjectId, type UsageEvent } from "../lib/usage-events.ts";
 
 export type InsightsOptions = { days: number; project?: string; all: boolean; cwd: string; now?: number };
 export type CollectedSession = { info: SessionInfo; entries: SessionEntry[] };
@@ -63,7 +63,7 @@ export async function collectInsights(options: InsightsOptions, dependencies: {
     since,
     until: now,
     sessions,
-    usageEvents: usage.events.filter((event) => event.timestamp >= since && event.timestamp <= now && (options.all || event.project === (options.project || options.cwd))),
+    usageEvents: usage.events.filter((event) => event.timestamp >= since && event.timestamp <= now && (options.all || event.project === usageProjectId(options.project || options.cwd) || event.project === (options.project || options.cwd))),
     skippedSessions,
     invalidUsageEvents: usage.invalid,
   };

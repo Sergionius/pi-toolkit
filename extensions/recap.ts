@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { completeSideRequest, type SideRequestContext } from "./lib/side-request.ts";
+import { recordCommandUsage } from "./lib/usage-events.ts";
 
 const AUTO_GAP_MS = 30 * 60 * 1000;
 const SYSTEM_PROMPT = `You are a context-recap assistant. Summarize only what is supported by the supplied conversation. Do not invent results, error causes, completed work, checks, files, or blockers. Distinguish planned, attempted, completed, and unknown. Keep the answer concise and use exactly these headings: Task, Completed, Remaining, Blockers. If a section has no supported information, write "None recorded".`;
@@ -89,6 +90,7 @@ export default function (pi: ExtensionAPI) {
   pi.registerCommand("recap", {
     description: "Summarize the current conversation and optionally restore context after a long break",
     handler: async (args, ctx) => {
+      recordCommandUsage(ctx, "recap");
       const parsed = parseRecapArgs(args);
       if (parsed.action === "status") {
         ctx.ui.notify(`Automatic recap is ${auto ? "on" : "off"}.`, "info");

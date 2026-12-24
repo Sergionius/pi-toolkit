@@ -57,6 +57,20 @@ test("deduplicates entry IDs and keeps command mentions out of usage", () => {
   assert.deepEqual(summary.commands, {});
 });
 
+test("command usage records an anonymized project and no arguments", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pi-insights-command-"));
+  process.env.PI_TOOLKIT_USAGE_EVENTS_FILE = join(dir, "events.jsonl");
+  events.setUsageCollectionEnabled(true);
+  await events.recordCommandUsage({ cwd: "/private/project" }, "commit", "success");
+  const read = await events.readUsageEvents();
+  assert.equal(read.events.length, 1);
+  assert.equal(read.events[0].name, "commit");
+  assert.match(read.events[0].project, /^[a-f0-9]{20}$/);
+  assert.doesNotMatch(read.events[0].project, /private|project/);
+  assert.equal("args" in read.events[0], false);
+  await rm(dir, { recursive: true, force: true });
+});
+
 test("usage event storage is opt-in and strips untrusted payload fields", async () => {
   const dir = await mkdtemp(join(tmpdir(), "pi-insights-"));
   process.env.PI_TOOLKIT_USAGE_EVENTS_FILE = join(dir, "events.jsonl");
