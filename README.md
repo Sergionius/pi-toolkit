@@ -26,6 +26,7 @@ Requires Pi, Node.js 22.19 or newer, and Git (for the Git source). Only install 
 | `ralphex/` | Ralphex model setup, task execution, end-to-end autonomy, Claude review | `/ralphex-models`, `/ralphex-exec`, `/ralphex-auto`, `/ralphex-review`, `/ralphex-loop` |
 | `backlog-choice.ts` | Interactive choice menu for the backlog skill | `backlog_choice` tool |
 | `btw/` | Independent side conversations over the current session | `/btw [question]` |
+| `recap.ts` | Concise context recap with opt-in resume assistance | `/recap`, `/recap refresh`, `/recap auto on|off|status` |
 | `codex-accounts.ts` | Local multi-account manager for OpenAI/Codex OAuth profiles | `/codex-account-save`, `/codex-account-list`, `/codex-account-current`, `/codex-account-switch`, `/codex-account-remove` |
 | `codex-status.ts` | Codex usage/rate-limit status and reset-credit spending | `/codex-status`, `/codex-reset-limit` (+ aliases `/codex-usage`, `/codex-reset`) |
 | `commit.ts` | Stage all changes and create a local commit | `/commit` |
@@ -75,6 +76,7 @@ The default installation loads all toolkit resources. To load fewer, replace the
 | Orca Ralphex status | `+extensions/orca-ralphex-status.ts` |
 | Fleet coordination | `+extensions/pi-fleet.ts` |
 | Independent side questions | `+extensions/btw/index.ts` |
+| Context recap | `+extensions/recap.ts` |
 | Toolkit doctor | `+extensions/toolkit.ts` |
 
 `pi config` provides an interactive alternative for enabling individual resources. Run `/reload` after changing settings and check that only the chosen commands are available. This filters **what Pi loads**, not what `pi install` downloads. Skills and prompts are filtered separately with the package entry's `skills` and `prompts` fields; for example, `"skills": []` and `"prompts": []` disable all toolkit skills and prompts.
@@ -186,6 +188,7 @@ Environment variables (values are never stored in this repository):
 | `FIGMA_TOKEN` | Figma API access for `figma_get_screen_context` |
 | `PI_COMMIT_MODEL` | Required model for `/commit`, e.g. `zai/glm-5.3-flash` |
 | `PI_BTW_MODEL` | Optional `provider/model` used for `/btw` side requests |
+| `PI_RECAP_MODEL` | Optional `provider/model` used for `/recap` side requests |
 | `PI_CODEX_USER_AGENT` | Override the pinned Codex CLI user agent used by the ChatGPT bridge |
 | `ASK_CLAUDE_MODEL`, `ASK_CLAUDE_EFFORT` | Ralphex review model and effort, default `opus` / `high` |
 | `RALPHEX_WORKER_IDLE_TIMEOUT_MS` | Worker watchdog, default 10 minutes (`0` disables) |
@@ -194,7 +197,7 @@ Environment variables (values are never stored in this repository):
 
 `config/settings.example.json` documents sanitized defaults and is never copied over the active Pi settings automatically.
 
-Command boundaries worth knowing: `/btw` runs an independent request without waiting for or adding to the main agent queue; Esc only closes the overlay, Ctrl+C cancels the side request, and Ctrl+Y pastes the selected dialog into the editor without submitting it. Side dialogs stay in memory for the current session only (up to 20 dialogs and a bounded total size). `/commit` lists untracked files in a warning before staging and never pushes; a Codex reset-credit request (`/codex-reset-limit`) is never retried automatically because a timeout may still have consumed the credit; Figma exports cache in the private toolkit directory (`~/.pi/agent/cache/figma/` or `PI_CODING_AGENT_DIR`), never in the working repository, and the last good generation stays readable if a refresh fails; `/later` is in-memory only — switching or forking sessions, shutdown, or `/reload` clears its tasks.
+Command boundaries worth knowing: `/btw` runs an independent request without waiting for or adding to the main agent queue; Esc only closes the overlay, Ctrl+C cancels the side request, and Ctrl+Y pastes the selected dialog into the editor without submitting it. Side dialogs stay in memory for the current session only (up to 20 dialogs and a bounded total size). `/recap` displays a separate, concise summary and caches it until the active branch changes; `refresh` forces a new request. Automatic recap is off by default and only runs after `/recap auto on`, when a resumed session has been inactive for at least 30 minutes. It never blocks the new user message. `/commit` lists untracked files in a warning before staging and never pushes; a Codex reset-credit request (`/codex-reset-limit`) is never retried automatically because a timeout may still have consumed the credit; Figma exports cache in the private toolkit directory (`~/.pi/agent/cache/figma/` or `PI_CODING_AGENT_DIR`), never in the working repository, and the last good generation stays readable if a refresh fails; `/later` is in-memory only — switching or forking sessions, shutdown, or `/reload` clears its tasks.
 
 ## Update and uninstall
 

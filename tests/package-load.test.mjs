@@ -26,6 +26,7 @@ const extensionFiles = [
   "extensions/pi-fleet.ts",
   "extensions/plan/index.ts",
   "extensions/ralphex/index.ts",
+  "extensions/recap.ts",
   "extensions/toolkit.ts",
 ];
 
@@ -108,6 +109,7 @@ test("all extension entry points load and register expected commands once", asyn
     "ralphex-review",
     "ralphex-loop",
     "btw",
+    "recap",
     "codex-status",
     "commit",
     "later",

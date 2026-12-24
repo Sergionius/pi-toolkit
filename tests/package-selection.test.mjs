@@ -68,6 +68,7 @@ test("selection example names real entry points exposed by the package manifest"
     "extensions/pi-fleet.ts",
     "extensions/plan/index.ts",
     "extensions/ralphex/index.ts",
+    "extensions/recap.ts",
     "extensions/toolkit.ts",
     "extensions/zai-status.ts",
   ]);
