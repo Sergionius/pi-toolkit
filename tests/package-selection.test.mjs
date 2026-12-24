@@ -72,6 +72,7 @@ test("selection example names real entry points exposed by the package manifest"
     "extensions/plan/index.ts",
     "extensions/ralphex/index.ts",
     "extensions/recap.ts",
+    "extensions/rewind/index.ts",
     "extensions/ship/index.ts",
     "extensions/toolkit.ts",
     "extensions/zai-status.ts",

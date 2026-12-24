@@ -20,6 +20,7 @@ export type Checkpoint = {
   expected: Record<string, CheckpointFile>;
   complete: boolean;
   limitations: string[];
+  outcome?: "active" | "completed" | "aborted" | "error";
 };
 
 export type FileChangeKind = "create" | "modify" | "delete" | "unchanged" | "unsupported";
@@ -72,7 +73,7 @@ export async function createCheckpoint(options: CreateCheckpointOptions): Promis
   const checkpoint: Checkpoint = {
     id: checkpointId(createdAt), sessionId: options.sessionId, branchId: options.branchId, userMessageId: options.userMessageId,
     createdAt, repositoryRoot: resolve(options.repositoryRoot), worktreeRoot: resolve(options.worktreeRoot), files, expected,
-    complete: limitations.length === 0, limitations: [...new Set(limitations)],
+    complete: limitations.length === 0, limitations: [...new Set(limitations)], outcome: "active",
   };
   await writeCheckpoint(paths, checkpoint);
   await pruneCheckpoints(paths, options.limits, createdAt);
@@ -119,7 +120,11 @@ export async function readCheckpointFile(paths: StoragePaths, checkpoint: Checkp
 
 export async function recordExpectedState(paths: StoragePaths, checkpoint: Checkpoint, filePaths: string[], limits?: CheckpointLimits): Promise<Checkpoint> {
   const snapshots = await capturePaths(checkpoint.worktreeRoot, filePaths, limits?.maxFileBytes);
-  for (const snapshot of snapshots) checkpoint.expected[snapshot.path] = await persistSnapshot(paths, checkpoint.worktreeRoot, snapshot);
+  for (const snapshot of snapshots) {
+    checkpoint.expected[snapshot.path] = await persistSnapshot(paths, checkpoint.worktreeRoot, snapshot);
+    if (!snapshot.supported && snapshot.reason) checkpoint.limitations.push(`${snapshot.path}: ${snapshot.reason}`);
+  }
+  checkpoint.limitations = [...new Set(checkpoint.limitations)];
   checkpoint.complete = checkpoint.limitations.length === 0;
   await writeCheckpoint(paths, checkpoint);
   return checkpoint;
@@ -129,7 +134,10 @@ export async function recordOriginalState(paths: StoragePaths, checkpoint: Check
   const snapshots = await capturePaths(checkpoint.worktreeRoot, filePaths, limits?.maxFileBytes);
   for (const snapshot of snapshots) {
     if (!checkpoint.files[snapshot.path]) checkpoint.files[snapshot.path] = await persistSnapshot(paths, checkpoint.worktreeRoot, snapshot);
+    if (!snapshot.supported && snapshot.reason) checkpoint.limitations.push(`${snapshot.path}: ${snapshot.reason}`);
   }
+  checkpoint.limitations = [...new Set(checkpoint.limitations)];
+  checkpoint.complete = checkpoint.limitations.length === 0;
   await writeCheckpoint(paths, checkpoint);
   return checkpoint;
 }
@@ -166,6 +174,26 @@ export async function pruneCheckpoints(paths: StoragePaths, limits: CheckpointLi
   const referencedAfter = referenced();
   for (const blob of await readdir(paths.blobs).catch(() => [])) if (!referencedAfter.has(blob)) await rm(`${paths.blobs}/${blob}`, { force: true });
   return { removed: remove.size, bytes };
+}
+
+export async function markCheckpointIncomplete(paths: StoragePaths, checkpoint: Checkpoint, limitation: string): Promise<Checkpoint> {
+  checkpoint.limitations = [...new Set([...checkpoint.limitations, limitation])];
+  checkpoint.complete = false;
+  await writeCheckpoint(paths, checkpoint);
+  return checkpoint;
+}
+
+export async function finishCheckpoint(paths: StoragePaths, checkpoint: Checkpoint, outcome: NonNullable<Checkpoint["outcome"]>): Promise<Checkpoint> {
+  checkpoint.outcome = outcome;
+  await writeCheckpoint(paths, checkpoint);
+  return checkpoint;
+}
+
+export async function clearCheckpoints(paths: StoragePaths): Promise<void> {
+  const { listCheckpointFiles } = await import("./storage.ts");
+  for (const path of await listCheckpointFiles(paths)) await rm(path, { force: true });
+  await rm(paths.blobs, { recursive: true, force: true });
+  await ensureStorage(paths);
 }
 
 export function classifyFileChange(before: FileSnapshot | undefined, after: FileSnapshot | undefined): FileChangeKind {
