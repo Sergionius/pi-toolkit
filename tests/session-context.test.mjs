@@ -1,0 +1,52 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createJiti } from "jiti";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+
+const jiti = createJiti(import.meta.url);
+const root = dirname(dirname(fileURLToPath(import.meta.url)));
+const { getSessionContextSnapshot, limitSessionContext, removeInvalidToolPairs } = await jiti.import(join(root, "extensions/lib/session-context.ts"));
+
+const assistant = (content) => ({ role: "assistant", content, api: "test", provider: "test", model: "m", usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }, stopReason: "stop", timestamp: 1 });
+const call = (id) => ({ type: "toolCall", id, name: "read", arguments: {} });
+const result = (id) => ({ role: "toolResult", toolCallId: id, toolName: "read", content: [{ type: "text", text: "ok" }], isError: false, timestamp: 2 });
+
+test("removes orphaned and unfinished tool protocol records", () => {
+  const complete = assistant([{ type: "text", text: "before" }, call("ok"), call("unfinished")]);
+  const output = removeInvalidToolPairs([complete, result("ok"), result("orphan")]);
+  assert.equal(output.incomplete, true);
+  assert.equal(output.messages.length, 2);
+  assert.deepEqual(output.messages[0].content.map((part) => part.type), ["text", "toolCall"]);
+  assert.equal(output.messages[1].toolCallId, "ok");
+  const active = removeInvalidToolPairs([assistant([{ type: "text", text: "still generating" }],),]);
+  assert.equal(active.messages.length, 1);
+  assert.equal(active.incomplete, false);
+  const pending = { ...assistant([{ type: "text", text: "partial" }]), stopReason: "pending" };
+  assert.equal(removeInvalidToolPairs([pending]).messages.length, 0);
+});
+
+test("reads only the active branch through SessionManager and buildSessionContext", () => {
+  const source = {
+    sessionManager: {
+      getEntries: () => [
+        { type: "message", id: "root", parentId: null, timestamp: "1", message: { role: "user", content: "old", timestamp: 1 } },
+        { type: "message", id: "leaf", parentId: "root", timestamp: "2", message: { role: "user", content: "current", timestamp: 2 } },
+      ],
+      getLeafId: () => "leaf",
+      buildContextEntries: () => [{ id: "leaf" }],
+    },
+  };
+  const snapshot = getSessionContextSnapshot(source);
+  assert.deepEqual(snapshot.messages.map((message) => message.content), ["old", "current"]);
+  assert.equal(snapshot.sourceEntryCount, 1);
+  assert.equal(snapshot.leafId, "leaf");
+});
+
+test("limits from the oldest side and marks the snapshot incomplete", () => {
+  const snapshot = { messages: ["a", "b", "c"].map((content) => ({ role: "user", content: content.repeat(1000), timestamp: 1 })), sourceEntryCount: 3, omittedMessages: 0, incomplete: false, leafId: null };
+  const limited = limitSessionContext(snapshot, 256);
+  assert.deepEqual(limited.messages.map((message) => message.content[0]), ["c"]);
+  assert.equal(limited.incomplete, true);
+  assert.equal(limited.omittedMessages, 2);
+});
