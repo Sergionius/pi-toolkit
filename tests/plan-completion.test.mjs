@@ -10,15 +10,6 @@ const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const jiti = createJiti(import.meta.url);
 const plan = await jiti.import(join(root, "extensions", "plan", "index.ts"));
 
-test("plan completion menu exposes the four actions in the requested order", () => {
-  assert.deepEqual([...plan.PLAN_COMPLETION_CHOICES], [
-    "Yes, implement this plan",
-    "No, save plan in file",
-    "No, rewrite plan in ralphex mode",
-    "No, stay in Plan mode",
-  ]);
-});
-
 test("plan slug uses English metadata without transliterating localized titles", () => {
   assert.equal(plan.planSlug("# Экран профиля пользователя\n<!-- plan-slug: user-profile-screen -->"), "user-profile-screen");
   assert.throws(() => plan.planSlug("# Экран профиля пользователя"), /do not transliterate/);
@@ -70,14 +61,4 @@ test("Ralphex draft extraction and saving reuse exact plans without overwriting 
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
-});
-
-test("Ralphex rewrite receives the existing draft and keeps client-side acceptance", () => {
-  const prompt = plan.buildRalphexRewritePrompt("# Cache API\n\n## Summary\nAdd caching.");
-  assert.match(prompt, /Rewrite the following Codex Plan Mode draft/);
-  assert.match(prompt, /# Cache API/);
-  assert.match(prompt, /verify it against the repository/);
-  assert.match(prompt, /<ralphex_plan>/);
-  assert.match(prompt, /Never save the plan yourself/);
-  assert.match(prompt, /do not implement it/i);
 });

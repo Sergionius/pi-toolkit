@@ -9,8 +9,7 @@ import { modelConfigPaths, readModelConfig, resolveModelConfig, writeModelConfig
 import { runCommand, runOpenCodeWorker, runPiWorker, taskFailures, workerDiagnostic } from "./process";
 import { autonomousPlanPrompt, claudeReviewPrompt, fixerPrompt, parseClaudeReview, taskPrompt, type ClaudeFinding } from "./prompts";
 
-const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const CLAUDE_WRAPPER = join(PACKAGE_ROOT, "skills", "ask-claude", "scripts", "ask-claude.sh");
+const CLAUDE_WRAPPER = join(dirname(fileURLToPath(import.meta.url)), "ask-claude.sh");
 const QUESTION_PATTERN = /<<<RALPHEX:QUESTION>>>\s*\n?([\s\S]*?)\n?<<<RALPHEX:END>>>/;
 const PROGRESS_PATTERN = /<<<RALPHEX:PROGRESS>>>\s*\n?([\s\S]*?)\n?<<<RALPHEX:END>>>/g;
 const SUMMARY_PATTERN = /<<<RALPHEX:SUMMARY>>>\s*\n?([\s\S]*?)\n?<<<RALPHEX:END>>>/;

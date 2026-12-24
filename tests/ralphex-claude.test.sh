@@ -2,8 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SKILL="$ROOT/skills/ask-claude/SKILL.md"
-WRAPPER="$ROOT/skills/ask-claude/scripts/ask-claude.sh"
+WRAPPER="$ROOT/extensions/ralphex/ask-claude.sh"
 TEMP="$(mktemp -d)"
 trap 'rm -rf "$TEMP"' EXIT
 mkdir -p "$TEMP/bin"
@@ -113,22 +112,13 @@ set -e
 [[ $code -eq 127 ]]
 grep -q 'not found on PATH' <<<"$output"
 
-python3 - "$SKILL" "$WRAPPER" <<'PY'
-import re
+python3 - "$WRAPPER" <<'PY'
 import sys
 
-text = open(sys.argv[1], encoding="utf-8").read()
-assert text.startswith("---\n")
-frontmatter = text.split("---\n", 2)[1]
-name = re.search(r"^name:\s*(.+)$", frontmatter, re.MULTILINE).group(1).strip()
-description = re.search(r"^description:\s*(.+)$", frontmatter, re.MULTILINE).group(1).strip()
-assert name == "ask-claude"
-assert 0 < len(description) <= 1024
-assert "--permission-mode plan" in text
-wrapper = open(sys.argv[2], encoding="utf-8").read()
+wrapper = open(sys.argv[1], encoding="utf-8").read()
 assert "--permission-mode plan" in wrapper
 assert "--dangerously-skip-permissions" not in wrapper
 PY
 
 bash -n "$WRAPPER"
-printf 'ask-claude wrapper tests: OK\n'
+printf 'ralphex claude wrapper tests: OK\n'

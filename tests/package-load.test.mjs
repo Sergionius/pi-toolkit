@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -99,7 +100,6 @@ test("all extension entry points load and register expected commands once", asyn
   }
 
   const expected = [
-    "plan",
     "ralphex-plan",
     "ralphex-auto",
     "ralphex-models",
@@ -120,21 +120,31 @@ test("all extension entry points load and register expected commands once", asyn
     assert.equal(pi.commands.filter((name) => name === command).length, 1, `${command} must be registered once`);
   }
   assert.equal(pi.tools.filter((name) => name === "backlog_choice").length, 1);
+  for (const command of ["plan", "plan-exit", "implement-plan"]) {
+    assert.ok(!pi.commands.includes(command), `${command} must not be registered`);
+  }
+  assert.ok(!pi.tools.includes("request_user_input"), "request_user_input must not be registered");
   assert.equal(new Set(pi.commands).size, pi.commands.length, "no duplicate commands are allowed inside pi-toolkit");
 });
 
-test("auto prompt is bundled with autonomous execution and reporting safeguards", async () => {
+test("ralphex bundles its own Claude wrapper without the standalone ask-claude skill", async () => {
+  const wrapper = join(root, "extensions", "ralphex", "ask-claude.sh");
+  assert.ok(existsSync(wrapper), "the internal Claude wrapper must ship inside extensions/ralphex/");
+  assert.ok(!existsSync(join(root, "skills", "ask-claude")), "the standalone ask-claude skill must be removed");
+  const wrapperText = await readFile(wrapper, "utf8");
+  assert.match(wrapperText, /--permission-mode plan/);
+  assert.doesNotMatch(wrapperText, /--dangerously-skip-permissions/);
+});
+
+test("prompts directory contains only duo and discuss", async () => {
   const manifest = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
-  const prompt = await readFile(join(root, "prompts", "auto.md"), "utf8");
+  const files = (await readdir(join(root, "prompts"))).filter((name) => name.endsWith(".md")).sort();
 
   assert.deepEqual(manifest.pi.prompts, ["./prompts"]);
-  assert.match(prompt, /^---\ndescription: .+\nargument-hint: "<задача>"\n---/);
-  assert.match(prompt, /\$ARGUMENTS/);
-  assert.match(prompt, /Не задавай пользователю вопросов/);
-  assert.match(prompt, /Не используй инструменты запроса пользовательского ввода/);
-  assert.match(prompt, /необратимые или опасные действия/i);
-  assert.match(prompt, /\*\*Автономные решения\*\*/);
-  assert.match(prompt, /почему выбрал именно этот вариант/);
+  assert.deepEqual(files, ["discuss.md", "duo.md"]);
+  assert.ok(!existsSync(join(root, "prompts", "auto.md")), "the standalone /auto prompt must be removed");
+  assert.ok(!existsSync(join(root, "prompts", "parallel.md")), "the standalone /parallel prompt must be removed");
+  assert.ok(!existsSync(join(root, "prompts", "fleet-work.md")), "the standalone /fleet-work prompt must be removed");
 });
 
 test("ralphex-plan starts an isolated planning workflow from command arguments", async () => {
@@ -143,12 +153,8 @@ test("ralphex-plan starts an isolated planning workflow from command arguments",
   await imported.default(pi.api);
 
   const { ctx, inputCalls, notifications } = fakeCommandContext();
-  const modeChanges = [];
-  await imported.startRalphexPlan(pi.api, ctx, "  добавить кеширование API  ", (_ctx, active) => {
-    modeChanges.push(active);
-  });
+  await imported.startRalphexPlan(pi.api, ctx, "  добавить кеширование API  ");
 
-  assert.deepEqual(modeChanges, [false], "ralphex-plan must disable conflicting Codex Plan Mode");
   assert.equal(inputCalls.length, 0, "an explicit request must not trigger an extra input dialog");
   assert.equal(pi.userMessages.length, 1);
   const prompt = pi.userMessages[0].message;
@@ -163,13 +169,14 @@ test("ralphex-plan starts an isolated planning workflow from command arguments",
   assert.doesNotMatch(prompt, /launch.*review.*agent/i);
   assert.deepEqual(notifications, [{ message: "Starting /ralphex-plan", level: "info" }]);
   assert.deepEqual(pi.modelChanges, [{ provider: "test", id: "planner" }]);
+  assert.ok(!existsSync(join(agentDir, "plan-state.json")), "planning must not create or modify Plan Mode state");
 });
 
 test("interactive ralphex-plan --default keeps the current model", async () => {
   const pi = fakePi();
   const imported = await jiti.import(join(root, "extensions", "plan", "index.ts"));
   const { ctx } = fakeCommandContext();
-  await imported.startRalphexPlan(pi.api, ctx, "--default add caching", async () => {});
+  await imported.startRalphexPlan(pi.api, ctx, "--default add caching");
   assert.deepEqual(pi.modelChanges, []);
   assert.match(pi.userMessages[0].message, /add caching/);
   assert.doesNotMatch(pi.userMessages[0].message, /--default/);
@@ -303,27 +310,23 @@ test("ralphex-plan asks for a request when command arguments are empty", async (
   const pi = fakePi();
   const imported = await jiti.import(join(root, "extensions", "plan", "index.ts"));
   const { ctx, inputCalls } = fakeCommandContext("спланировать новый экран профиля");
-  const modeChanges = [];
 
-  await imported.startRalphexPlan(pi.api, ctx, "", (_ctx, active) => modeChanges.push(active));
+  await imported.startRalphexPlan(pi.api, ctx, "");
 
   assert.deepEqual(inputCalls, [
     { title: "Ralphex plan", placeholder: "What should the implementation plan cover?" },
   ]);
-  assert.deepEqual(modeChanges, [false]);
   assert.equal(pi.userMessages.length, 1);
   assert.match(pi.userMessages[0].message, /спланировать новый экран профиля/);
 });
 
-test("ralphex-plan cancellation leaves Plan Mode untouched and sends no prompt", async () => {
+test("ralphex-plan cancellation sends no prompt", async () => {
   const pi = fakePi();
   const imported = await jiti.import(join(root, "extensions", "plan", "index.ts"));
   const { ctx, notifications } = fakeCommandContext(undefined);
-  const modeChanges = [];
 
-  await imported.startRalphexPlan(pi.api, ctx, "   ", (_ctx, active) => modeChanges.push(active));
+  await imported.startRalphexPlan(pi.api, ctx, "   ");
 
-  assert.deepEqual(modeChanges, []);
   assert.equal(pi.userMessages.length, 0);
   assert.deepEqual(notifications, [{ message: "Ralphex plan creation cancelled", level: "warning" }]);
 });
