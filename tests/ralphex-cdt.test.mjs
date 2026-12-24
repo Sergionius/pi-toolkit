@@ -87,6 +87,26 @@ test("ralphex CDT integration rejects production before starting a release", asy
   }
 });
 
+test("ralphex CDT keeps run id when status tracking fails", async () => {
+  const temporary = await mkdtemp(join(tmpdir(), "ralphex-cdt-status-error-"));
+  try {
+    await writeFile(join(temporary, "cdt.yaml"), "version: 1\n", "utf8");
+    const runner = async ({ args }) => {
+      const command = args.join(" ");
+      if (command === "pipeline list") return response("test\n");
+      if (command.startsWith("pipeline inspect")) return response({ declared_risk: "standard", errors: [], steps: [] });
+      if (command.startsWith("pipeline plan")) return response({ declared_risk: "standard", overall_risk: "upload", errors: [] });
+      if (command.startsWith("pipeline preflight")) return response({ status: "ok", errors: [] });
+      if (command.startsWith("agent-release start")) return response({ run_id: "run-started" });
+      return response("not-json");
+    };
+    const result = await cdt.runCdtRelease({ cwd: temporary, request: { pipeline: "test", ids: [] }, runner });
+    assert.equal(result.status, "failed");
+    assert.equal(result.runId, "run-started");
+    assert.match(result.reason, /invalid JSON/);
+  } finally { await rm(temporary, { recursive: true, force: true }); }
+});
+
 test("ralphex CDT timeout is reported as still running, not as plan failure", async () => {
   const temporary = await mkdtemp(join(tmpdir(), "ralphex-cdt-timeout-"));
   try {
