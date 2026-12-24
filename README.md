@@ -27,6 +27,7 @@ Requires Pi, Node.js 22.19 or newer, and Git (for the Git source). Only install 
 | `backlog-choice.ts` | Interactive choice menu for the backlog skill | `backlog_choice` tool |
 | `btw/` | Independent side conversations over the current session | `/btw [question]` |
 | `recap.ts` | Concise context recap with opt-in resume assistance | `/recap`, `/recap refresh`, `/recap auto on|off|status` |
+| `verify` skill | Verify observable application behavior through a safe local scenario | `/verify [scenario]` |
 | `codex-accounts.ts` | Local multi-account manager for OpenAI/Codex OAuth profiles | `/codex-account-save`, `/codex-account-list`, `/codex-account-current`, `/codex-account-switch`, `/codex-account-remove` |
 | `codex-status.ts` | Codex usage/rate-limit status and reset-credit spending | `/codex-status`, `/codex-reset-limit` (+ aliases `/codex-usage`, `/codex-reset`) |
 | `commit.ts` | Stage all changes and create a local commit | `/commit` |
@@ -40,6 +41,8 @@ Requires Pi, Node.js 22.19 or newer, and Git (for the Git source). Only install 
 ## Prompts
 
 `/simplify [--check] [path]` loads the bundled `simplify` skill. It analyzes the current task's staged, unstaged, and related new files by default; an explicit path narrows the scope. Normal mode makes only confirmed behavior-preserving edits and runs applicable existing checks. `--check` is strictly read-only and reports findings without changing files. It does not require Orca, Claude Code, or additional agents.
+
+`/verify [scenario]` loads the bundled `verify` skill. It infers the changed behavior and project type, then exercises the safest available observable scenario in an isolated environment. Results are reported as `PASS`, `FAIL`, `BLOCKED`, or `NOT RUN`; successful compilation and unit tests alone are not treated as user-scenario evidence. Verification never fixes defects or performs production and other irreversible actions.
 
 Both collaboration prompts work in any Pi project with Orca and a configured Claude agent. They load Orca's `orchestration` skill and version-matched CLI guide instead of their own command reference; missing Orca or Claude is reported as a blocker, not silently replaced. Both require a task; an empty invocation starts nothing.
 
@@ -63,6 +66,7 @@ Pi and Claude investigate the question independently, then exchange arguments th
 
 - `backlog` — Git-backed deferred-work list in each project's `docs/backlog/<slug>.md` (adapted from [cc-thingz](https://github.com/umputun/cc-thingz), MIT). Use `/skill:backlog [slug|--all]`; an optional `priority: p0 | p1 | p2` frontmatter field records known urgency. Cancelling the `backlog_choice` menu makes no changes; the skill does not fix items or commit without your authorization. Git is required.
 - `simplify` — scoped, behavior-preserving review and simplification of changed code; used by `/simplify [--check] [path]`.
+- `verify` — safe, evidence-based checks of observable application behavior; used by `/verify [scenario]`.
 - `figma-to-css` — workflow for implementing screens from Figma.
 
 ## Load only what you need
@@ -81,6 +85,7 @@ The default installation loads all toolkit resources. To load fewer, replace the
 | Fleet coordination | `+extensions/pi-fleet.ts` |
 | Independent side questions | `+extensions/btw/index.ts` |
 | Context recap | `+extensions/recap.ts` |
+| Verify application behavior | enable the `verify` skill and `verify.md` prompt |
 | Toolkit doctor | `+extensions/toolkit.ts` |
 
 `pi config` provides an interactive alternative for enabling individual resources. Run `/reload` after changing settings and check that only the chosen commands are available. This filters **what Pi loads**, not what `pi install` downloads. Skills and prompts are filtered separately with the package entry's `skills` and `prompts` fields; for example, `"skills": []` and `"prompts": []` disable all toolkit skills and prompts.
