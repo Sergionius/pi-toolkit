@@ -1,4 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { recordCommandUsage } from "./lib/usage-events.ts";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -157,6 +158,7 @@ export default function (pi: ExtensionAPI) {
   pi.registerCommand("zai-usage", {
     description: "Show Z.ai GLM Coding Plan quota using the pi z.ai API key",
     handler: async (_args, ctx) => {
+      recordCommandUsage(ctx, "zai-usage");
       try {
         const credential = await readZaiCredential();
         const quota = await fetchQuota(credential.key, credential.url);

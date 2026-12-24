@@ -6,7 +6,9 @@
         "+extensions/commit.ts",
         "+extensions/later.ts",
         "+extensions/backlog-choice.ts"
-      ]
+      ],
+      "skills": [],
+      "prompts": []
     }
   ]
 }

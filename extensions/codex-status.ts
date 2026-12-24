@@ -3,6 +3,7 @@ import { runCommand } from "./ralphex/process";
 import { redactDiagnostic } from "./ralphex/diagnostics";
 import { randomUUID } from "node:crypto";
 import { readCurrentCodexCredential } from "./lib/codex-auth";
+import { recordCommandUsage } from "./lib/usage-events.ts";
 
 const USAGE_URL = "https://chatgpt.com/backend-api/codex/usage";
 const RESET_CREDIT_CONSUME_URL = "https://chatgpt.com/backend-api/codex/rate-limit-reset-credits/consume";
@@ -248,6 +249,7 @@ export default function (pi: ExtensionAPI) {
   pi.registerCommand("codex-status", {
     description: "Show Codex ChatGPT usage/rate-limit status using pi OpenAI/Codex auth",
     handler: async (_args, ctx) => {
+      recordCommandUsage(ctx, "codex-status");
       try {
         await showStatus(ctx);
       } catch (error) {
@@ -259,6 +261,7 @@ export default function (pi: ExtensionAPI) {
   pi.registerCommand("codex-usage", {
     description: "Alias for /codex-status",
     handler: async (_args, ctx) => {
+      recordCommandUsage(ctx, "codex-status");
       try {
         await showStatus(ctx);
       } catch (error) {
@@ -270,6 +273,7 @@ export default function (pi: ExtensionAPI) {
   pi.registerCommand("codex-reset-limit", {
     description: "Spend one Codex fast reset credit to reset the current rate limit",
     handler: async (args, ctx) => {
+      recordCommandUsage(ctx, "codex-reset-limit");
       try {
         await resetLimit(ctx, args);
       } catch (error) {
@@ -281,6 +285,7 @@ export default function (pi: ExtensionAPI) {
   pi.registerCommand("codex-reset", {
     description: "Alias for /codex-reset-limit",
     handler: async (args, ctx) => {
+      recordCommandUsage(ctx, "codex-reset-limit");
       try {
         await resetLimit(ctx, args);
       } catch (error) {

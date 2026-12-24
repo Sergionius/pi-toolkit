@@ -10,6 +10,7 @@
 // commands (human sugar). Bash stays warn-only by design.
 
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import { recordCommandUsage } from "./lib/usage-events.ts";
 import { Container, Text } from "@earendil-works/pi-tui";
 import { mkdir, stat } from "node:fs/promises";
 import * as fs from "node:fs";
@@ -412,6 +413,7 @@ export default function (pi: ExtensionAPI) {
   pi.registerCommand("fleet", {
     description: "pi-fleet team coordination (team | lock <paths> | release [all|paths] | msg <to> <text> | auto on|off | debug on|off)",
     handler: async (args, ctx: ExtensionCommandContext) => {
+      recordCommandUsage(ctx, "fleet");
       const me = haveIdentity(ctx);
       const root = fleetRoot(ctx.cwd);
       const [sub, ...rest] = args.trim().split(/\s+/);

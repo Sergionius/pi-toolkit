@@ -1,4 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { recordCommandUsage } from "./lib/usage-events.ts";
 import {
   findCurrentProfile,
   formatCredentialExpiry,
@@ -35,6 +36,7 @@ export default function (pi: ExtensionAPI) {
   pi.registerCommand("codex-account-save", {
     description: "Save the current OpenAI/Codex OAuth credential as a named local profile",
     handler: async (args, ctx) => {
+      recordCommandUsage(ctx, "codex-account-save");
       try {
         const name = validateProfileName(args);
         const profile = await saveCurrentCodexProfile(name);
@@ -48,6 +50,7 @@ export default function (pi: ExtensionAPI) {
   pi.registerCommand("codex-account-list", {
     description: "List saved Codex account profiles without displaying tokens",
     handler: async (_args, ctx) => {
+      recordCommandUsage(ctx, "codex-account-list");
       try {
         const vault = await readCodexAccountsVault();
         const names = Object.keys(vault.profiles).sort();
@@ -72,6 +75,7 @@ export default function (pi: ExtensionAPI) {
   pi.registerCommand("codex-account-current", {
     description: "Show which saved Codex profile matches the active Pi credential",
     handler: async (_args, ctx) => {
+      recordCommandUsage(ctx, "codex-account-current");
       try {
         const { vault, credential, currentProfile } = await currentState();
         if (!currentProfile) {
@@ -91,6 +95,7 @@ export default function (pi: ExtensionAPI) {
   pi.registerCommand("codex-account-switch", {
     description: "Switch the active Codex profile and exit Pi so the new credential is loaded",
     handler: async (args, ctx) => {
+      recordCommandUsage(ctx, "codex-account-switch");
       try {
         await ctx.waitForIdle();
         const vault = await readCodexAccountsVault();
@@ -142,6 +147,7 @@ export default function (pi: ExtensionAPI) {
   pi.registerCommand("codex-account-remove", {
     description: "Remove a saved Codex profile without deleting the active Pi credential",
     handler: async (args, ctx) => {
+      recordCommandUsage(ctx, "codex-account-remove");
       try {
         const name = validateProfileName(args);
         const vault = await readCodexAccountsVault();

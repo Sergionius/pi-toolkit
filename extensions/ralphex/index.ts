@@ -8,6 +8,7 @@ import { appendExecutionNote, baseCommit, ensureBaseCommit, executionNotes, firs
 import { modelConfigPaths, readModelConfig, resolveModelConfig, writeModelConfig, type RalphexModelConfig } from "./model-config";
 import { runCommand, runOpenCodeWorker, runPiWorker, taskFailures, workerDiagnostic } from "./process";
 import { autonomousPlanPrompt, claudeReviewPrompt, fixerPrompt, parseClaudeReview, taskPrompt, type ClaudeFinding } from "./prompts";
+import { recordCommandUsage } from "../lib/usage-events.ts";
 
 const CLAUDE_WRAPPER = join(dirname(fileURLToPath(import.meta.url)), "ask-claude.sh");
 const QUESTION_PATTERN = /<<<RALPHEX:QUESTION>>>\s*\n?([\s\S]*?)\n?<<<RALPHEX:END>>>/;
@@ -1488,6 +1489,14 @@ async function commandBoundary(
   reportDuration = false,
 ): Promise<void> {
   const startedAt = performance.now();
+  const commandName = ({
+    "Ralphex auto": "ralphex-auto",
+    "Ralphex models": "ralphex-models",
+    "Ralphex exec": "ralphex-exec",
+    "Ralphex review": "ralphex-review",
+    "Ralphex loop": "ralphex-loop",
+  } as Record<string, string>)[name];
+  if (commandName) recordCommandUsage(ctx, commandName);
   setRalphexStatus(ctx, name);
   pi.events.emit("ralphex:started", { name });
   try {

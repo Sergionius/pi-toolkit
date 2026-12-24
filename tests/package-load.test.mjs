@@ -16,15 +16,22 @@ await writeFile(join(agentDir, "ralphex.json"), JSON.stringify({ planModel: "tes
 const jiti = createJiti(import.meta.url);
 const extensionFiles = [
   "extensions/backlog-choice.ts",
+  "extensions/btw/index.ts",
   "extensions/codex-accounts.ts",
   "extensions/codex-status.ts",
   "extensions/commit.ts",
+  "extensions/context/index.ts",
   "extensions/figma-context.ts",
+  "extensions/focus.ts",
+  "extensions/insights/index.ts",
   "extensions/later.ts",
   "extensions/orca-ralphex-status.ts",
   "extensions/pi-fleet.ts",
   "extensions/plan/index.ts",
   "extensions/ralphex/index.ts",
+  "extensions/recap.ts",
+  "extensions/rewind/index.ts",
+  "extensions/ship/index.ts",
   "extensions/toolkit.ts",
 ];
 
@@ -91,6 +98,7 @@ function fakeCommandContext(inputAnswer) {
 }
 
 test("all extension entry points load and register expected commands once", async () => {
+  assert.ok(extensionFiles.every((path) => !path.startsWith("extensions/lib/")), "shared libraries are not entry points");
   const pi = fakePi();
   for (const relative of extensionFiles) {
     const imported = await jiti.import(join(root, relative));
@@ -106,6 +114,13 @@ test("all extension entry points load and register expected commands once", asyn
     "ralphex-exec",
     "ralphex-review",
     "ralphex-loop",
+    "btw",
+    "recap",
+    "rewind",
+    "context",
+    "focus",
+    "insights",
+    "ship",
     "codex-status",
     "commit",
     "later",
@@ -136,12 +151,12 @@ test("ralphex bundles its own Claude wrapper without the standalone ask-claude s
   assert.doesNotMatch(wrapperText, /--dangerously-skip-permissions/);
 });
 
-test("prompts directory contains only duo and discuss", async () => {
+test("prompts directory contains the bundled prompt templates", async () => {
   const manifest = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
   const files = (await readdir(join(root, "prompts"))).filter((name) => name.endsWith(".md")).sort();
 
   assert.deepEqual(manifest.pi.prompts, ["./prompts"]);
-  assert.deepEqual(files, ["discuss.md", "duo.md"]);
+  assert.deepEqual(files, ["discuss.md", "duo.md", "simplify.md", "verify.md"]);
   assert.ok(!existsSync(join(root, "prompts", "auto.md")), "the standalone /auto prompt must be removed");
   assert.ok(!existsSync(join(root, "prompts", "parallel.md")), "the standalone /parallel prompt must be removed");
   assert.ok(!existsSync(join(root, "prompts", "fleet-work.md")), "the standalone /fleet-work prompt must be removed");
