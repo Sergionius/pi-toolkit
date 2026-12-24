@@ -8,8 +8,8 @@ const MAX_DIFF_BYTES = 750 * 1024;
 const PI_TIMEOUT_MS = 120_000;
 const CONVENTIONAL_COMMIT_RE = /^(?:feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(?:\([^\r\n)]+\))?!?: .+/;
 
-type ExecResult = { stdout: string; stderr: string; code: number | null; killed?: boolean };
-type Exec = (command: string, args: string[], options?: { cwd?: string; timeout?: number }) => Promise<ExecResult>;
+export type ExecResult = { stdout: string; stderr: string; code: number | null; killed?: boolean };
+export type Exec = (command: string, args: string[], options?: { cwd?: string; timeout?: number }) => Promise<ExecResult>;
 
 export type CommitResult = {
   committed: boolean;
@@ -40,7 +40,7 @@ async function pathExists(path: string): Promise<boolean> {
   }
 }
 
-async function requireSafeRepository(exec: Exec, cwd: string): Promise<string> {
+export async function requireSafeRepository(exec: Exec, cwd: string): Promise<string> {
   await requireSuccess(exec, cwd, "git", ["rev-parse", "--is-inside-work-tree"]);
   const root = (await requireSuccess(exec, cwd, "git", ["rev-parse", "--show-toplevel"])).stdout.trim();
   const branch = (await requireSuccess(exec, root, "git", ["branch", "--show-current"])).stdout.trim();

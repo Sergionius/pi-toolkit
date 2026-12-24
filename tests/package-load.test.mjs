@@ -29,6 +29,7 @@ const extensionFiles = [
   "extensions/plan/index.ts",
   "extensions/ralphex/index.ts",
   "extensions/recap.ts",
+  "extensions/ship/index.ts",
   "extensions/toolkit.ts",
 ];
 
@@ -114,6 +115,7 @@ test("all extension entry points load and register expected commands once", asyn
     "recap",
     "context",
     "focus",
+    "ship",
     "codex-status",
     "commit",
     "later",
