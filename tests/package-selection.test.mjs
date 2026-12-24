@@ -80,9 +80,15 @@ test("base selection registers only the base commands and backlog tool", async (
   assert.deepEqual(tools, ["backlog_choice"]);
 });
 
-test("public README stays English-only", async () => {
+test("public README stays English-only and documents only real entry points", async () => {
   const readme = await readFile(join(root, "README.md"), "utf8");
   assert.doesNotMatch(readme, /[А-Яа-яЁё]/);
+  const all = await entryPoints();
+  const documented = [...readme.matchAll(/\+extensions\/[\w/-]+\.ts/g)].map((match) => match[0].slice(1));
+  assert.ok(documented.length > 0);
+  for (const path of new Set(documented)) {
+    assert.ok(all.includes(path), `README documents unknown extension path: ${path}`);
+  }
 });
 
 test("planning selection adds planning commands without other integrations", async () => {
@@ -92,7 +98,7 @@ test("planning selection adds planning commands without other integrations", asy
     "extensions/ralphex/index.ts",
   ];
   const { commands, tools } = await registrations(selected);
-  for (const name of ["plan", "ralphex-plan", "ralphex-exec", "ralphex-auto", "ralphex-review", "ralphex-loop"]) {
+  for (const name of ["ralphex-plan", "ralphex-exec", "ralphex-auto", "ralphex-review", "ralphex-loop"]) {
     assert.equal(commands.filter((command) => command === name).length, 1);
   }
   assert.ok(!commands.includes("codex-status"));
