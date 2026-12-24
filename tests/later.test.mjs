@@ -19,6 +19,10 @@ function fakePi() {
   const ui = {
     notify: (message, type) => notifications.push({ message, type }),
     setStatus: (key, text) => statusSets.push({ key, text }),
+    select: async () => undefined,
+    confirm: async () => true,
+    input: async () => undefined,
+    editor: async () => undefined,
   };
   return {
     handlers,
@@ -77,7 +81,7 @@ test("parseLaterArgs covers schedule, list, cancel, and usage branches", () => {
   assert.deepEqual(later.parseLaterArgs("cancel all"), { action: "cancel", target: "all" });
 
   assert.equal(later.parseLaterArgs("").action, "usage");
-  assert.equal(later.parseLaterArgs("cancel").action, "usage");
+  assert.deepEqual(later.parseLaterArgs("cancel"), { action: "cancel", target: "" });
   assert.equal(later.parseLaterArgs("10m").action, "usage", "a delay without a payload is usage");
   assert.equal(later.parseLaterArgs("banana hello").action, "usage", "an invalid delay is usage");
 });
@@ -199,6 +203,45 @@ test("later command schedules commands with template expansion and plain message
   assert.equal(pi.statusSets.at(-1).text, undefined, "status line clears when the queue empties");
 });
 
+test("later menu can run a current task and closes without changing the queue unexpectedly", async () => {
+  const pi = fakePi();
+  const choices = ["#1 in 1h: check later", "Run now", "Close"];
+  pi.ui.select = async () => choices.shift();
+  await later.default(pi.api);
+  const handler = pi.commands.get("later").handler;
+
+  await handler("1h check later", pi.ctx);
+  await handler("", pi.ctx);
+  assert.deepEqual(pi.userMessages.map(({ message }) => message), ["check later"]);
+  assert.match(pi.notifications.at(-1).message, /Running \/later #1 now: check later/);
+});
+
+test("later menu edits task content and keeps its id", async () => {
+  const pi = fakePi();
+  const choices = ["#1 in 1h: old content", "Edit content", "Close"];
+  pi.ui.select = async () => choices.shift();
+  pi.ui.editor = async () => "updated content";
+  await later.default(pi.api);
+  const handler = pi.commands.get("later").handler;
+  await handler("1h old content", pi.ctx);
+  await handler("", pi.ctx);
+  await handler("list", pi.ctx);
+  assert.match(pi.notifications.at(-1).message, /#1 in 1h 00m .*updated content/);
+  pi.handlers.find(({ event }) => event === "session_shutdown").handler();
+});
+
+test("LaterScheduler updates in place and runNow consumes a task only once", async () => {
+  const fired = [];
+  const scheduler = new later.LaterScheduler(task => fired.push(task));
+  const original = scheduler.schedule(60_000, "old");
+  const updated = scheduler.update(original.id, 60_000, "new");
+  assert.equal(updated.id, original.id);
+  assert.equal(scheduler.list()[0].payload, "new");
+  assert.equal(scheduler.runNow(original.id).payload, "new");
+  assert.equal(scheduler.runNow(original.id), null);
+  assert.deepEqual(fired.map(task => task.payload), ["new"]);
+});
+
 test("later command supports list and cancel, and session changes cancel pending tasks", async () => {
   const pi = fakePi();
   await later.default(pi.api);
@@ -234,6 +277,29 @@ test("later command supports list and cancel, and session changes cancel pending
   await shutdownHandler({}, pi.ctx);
   await handler("list", pi.ctx);
   assert.equal(pi.notifications.at(-1).message, "No pending /later tasks.", "shutdown clears the queue");
+});
+
+test("later cancel without an id opens a task picker", async () => {
+  const pi = fakePi();
+  pi.ui.select = async () => "#1 in 1h: check later";
+  await later.default(pi.api);
+  const handler = pi.commands.get("later").handler;
+  await handler("1h check later", pi.ctx);
+  await handler("cancel", pi.ctx);
+  assert.match(pi.notifications.at(-1).message, /^Cancelled \/later #1/);
+});
+
+test("interactive cancel all requires confirmation", async () => {
+  const pi = fakePi();
+  const choices = ["Cancel all", "Close"];
+  pi.ui.select = async () => choices.shift();
+  pi.ui.confirm = async () => true;
+  await later.default(pi.api);
+  const handler = pi.commands.get("later").handler;
+  await handler("1h first", pi.ctx);
+  await handler("1h second", pi.ctx);
+  await handler("", pi.ctx);
+  assert.equal(pi.notifications.at(-1).message, "Cancelled 2 /later task(s).");
 });
 
 test("commandName distinguishes commands from file paths", () => {
