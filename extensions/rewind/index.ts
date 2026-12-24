@@ -1,6 +1,8 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { recordCommandUsage } from "../lib/usage-events.ts";
 import { clearCheckpoints, listCheckpoints, storageFor } from "./checkpoints.ts";
+import { buildRestorePlan, restorePlan } from "./restore.ts";
+import { formatPreview, previewRestore } from "./preview.ts";
 import { RewindTracker } from "./tracking.ts";
 
 export { RewindTracker, findUserMessageId, messageText, toolPath } from "./tracking.ts";
@@ -38,7 +40,23 @@ export default function (pi: ExtensionAPI) {
         return;
       }
       const point = current.current;
-      ctx.ui.notify(`Rewind is ${current.isEnabled ? "on" : "off"}. ${point ? `Current checkpoint ${point.id}; ${point.complete ? "complete" : "incomplete"}.` : `${checkpoints.length} saved checkpoint(s).`} File restoration is available through the rewind restore workflow.`, "info");
+      const [command, id] = action.split(/\s+/, 2);
+      if (command === "preview" || command === "restore" || command === "undo") {
+        const selected = id ? checkpoints.find((candidate) => candidate.id === id) : command === "undo" ? checkpoints.at(-1) : point;
+        if (!selected) { ctx.ui.notify("A checkpoint id is required (use /rewind list).", "warning"); return; }
+        const preview = await previewRestore({ cwd: ctx.cwd, sessionManager: ctx.sessionManager }, selected, checkpoints);
+        if (command === "preview") { ctx.ui.notify(formatPreview(preview), "info"); return; }
+        if (!preview.complete) { ctx.ui.notify(formatPreview(preview), "warning"); return; }
+        if (!ctx.hasUI || !(await ctx.ui.confirm("Rewind files", `Restore ${preview.files.length} file(s) from ${selected.id}?`))) {
+          ctx.ui.notify("Rewind cancelled.", "info"); return;
+        }
+        try {
+          const result = await restorePlan({ cwd: ctx.cwd, sessionManager: ctx.sessionManager }, await buildRestorePlan({ cwd: ctx.cwd, sessionManager: ctx.sessionManager }, selected, checkpoints));
+          ctx.ui.notify(result.problems.length ? `Rewind stopped after ${result.restored.length} file(s): ${result.problems.join("; ")}` : `Rewound ${result.restored.length} file(s). Undo checkpoint: ${result.undo.id}`, result.problems.length ? "warning" : "info");
+        } catch (error) { ctx.ui.notify(`Rewind was not performed: ${error instanceof Error ? error.message : String(error)}`, "warning"); }
+        return;
+      }
+      ctx.ui.notify(`Rewind is ${current.isEnabled ? "on" : "off"}. ${point ? `Current checkpoint ${point.id}; ${point.complete ? "complete" : "incomplete"}.` : `${checkpoints.length} saved checkpoint(s).`} Use /rewind preview <id> before restoring files.`, "info");
     },
   });
 

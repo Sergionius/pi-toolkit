@@ -364,6 +364,12 @@ export async function listLocks(root: string, now: number = Date.now()): Promise
   return rows;
 }
 
+/** Return the live Fleet lock covering a path, without requiring the Fleet extension to be loaded. */
+export async function findLockForPath(root: string, absPath: string, now: number = Date.now()): Promise<LockRow | undefined> {
+  const wanted = resolve(absPath);
+  return (await listLocks(root, now)).find((row) => resolve(row.absPath) === wanted);
+}
+
 export async function registerSession(root: string, identity: FleetIdentity, now: number = Date.now()): Promise<void> {
   await ensureDirs(root);
   const file = join(sessionsDir(root), `${identity.sessionId}.json`);

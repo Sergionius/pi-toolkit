@@ -153,8 +153,9 @@ export async function pruneCheckpoints(paths: StoragePaths, limits: CheckpointLi
   for (const checkpoint of keep.slice(maxCount)) remove.add(checkpoint.id);
   let bytes = 0;
   const kept = keep.filter((checkpoint) => !remove.has(checkpoint.id));
-  const referenced = () => new Set(kept.filter((checkpoint) => !remove.has(checkpoint.id)).flatMap((checkpoint) => Object.values({ ...checkpoint.files, ...checkpoint.expected })
-    .map((snapshot) => snapshot.blob).filter((blob): blob is string => !!blob)));
+  const referenced = () => new Set(kept.filter((checkpoint) => !remove.has(checkpoint.id)).flatMap((checkpoint) => [
+    ...Object.values(checkpoint.files), ...Object.values(checkpoint.expected),
+  ]).map((snapshot) => snapshot.blob).filter((blob): blob is string => !!blob));
   const blobSizes = async () => {
     let total = 0;
     for (const blob of referenced()) total += await stat(`${paths.blobs}/${blob}`).then((value) => value.size).catch(() => 0);
