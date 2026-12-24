@@ -16,6 +16,7 @@ await writeFile(join(agentDir, "ralphex.json"), JSON.stringify({ planModel: "tes
 const jiti = createJiti(import.meta.url);
 const extensionFiles = [
   "extensions/backlog-choice.ts",
+  "extensions/btw/index.ts",
   "extensions/codex-accounts.ts",
   "extensions/codex-status.ts",
   "extensions/commit.ts",
@@ -106,6 +107,7 @@ test("all extension entry points load and register expected commands once", asyn
     "ralphex-exec",
     "ralphex-review",
     "ralphex-loop",
+    "btw",
     "codex-status",
     "commit",
     "later",

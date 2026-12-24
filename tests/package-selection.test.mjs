@@ -58,6 +58,7 @@ test("selection example names real entry points exposed by the package manifest"
   const all = await entryPoints();
   assert.deepEqual(all, [
     "extensions/backlog-choice.ts",
+    "extensions/btw/index.ts",
     "extensions/codex-accounts.ts",
     "extensions/codex-status.ts",
     "extensions/commit.ts",
