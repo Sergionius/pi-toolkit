@@ -23,6 +23,7 @@ const extensionFiles = [
   "extensions/context/index.ts",
   "extensions/figma-context.ts",
   "extensions/focus.ts",
+  "extensions/insights/index.ts",
   "extensions/later.ts",
   "extensions/orca-ralphex-status.ts",
   "extensions/pi-fleet.ts",
