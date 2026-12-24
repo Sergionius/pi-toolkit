@@ -23,30 +23,75 @@ Requires Pi, Node.js 22.19 or newer, and Git (for the Git source). Only install 
 /pi-toolkit-doctor                            # check what the toolkit installed
 ```
 
-## Extensions
+## Capabilities
 
-| Module | Purpose | Main commands / tools |
+The commands are grouped by workflow so each extension can still be enabled independently.
+
+### Everyday work
+
+| Extension | Syntax | State, dependencies, and limits |
 | --- | --- | --- |
-| `plan/` | Ralphex interactive and autonomous plan creation | `/ralphex-plan` |
-| `ralphex/` | Ralphex model setup, task execution, end-to-end autonomy, Claude review | `/ralphex-models`, `/ralphex-exec`, `/ralphex-auto`, `/ralphex-review`, `/ralphex-loop` |
-| `backlog-choice.ts` | Interactive choice menu for the backlog skill | `backlog_choice` tool |
-| `btw/` | Independent side conversations over the current session | `/btw [question]` |
-| `recap.ts` | Concise context recap with opt-in resume assistance | `/recap`, `/recap refresh`, `/recap auto on|off|status` |
-| `context/` | Local context-window usage visualization; no model request | `/context` |
-| `focus.ts` | Compact tool output with local current-work statistics | `/focus`, `/focus on|off|status` |
-| `insights/` | Privacy-preserving local session and usage aggregation plus standalone offline HTML reports | `/insights [7d|30d|Nd]`, `/insights --project <path>`, `/insights --all`, `/insights on|off|clear` |
-| `rewind/` | Automatic private checkpoints with interactive file and conversation restoration | `/rewind`, `/rewind status`, `/rewind on|off|list|clear` |
-| `ship/` | Safe Git delivery, optional CDT test builds, and PR/MR preparation links; never creates PRs/MRs | `/ship`, `/ship push`, `/ship pr`, `/ship test` |
-| `verify` skill | Verify observable application behavior through a safe local scenario | `/verify [scenario]` |
-| `codex-accounts.ts` | Local multi-account manager for OpenAI/Codex OAuth profiles | `/codex-account-save`, `/codex-account-list`, `/codex-account-current`, `/codex-account-switch`, `/codex-account-remove` |
-| `codex-status.ts` | Codex usage/rate-limit status and reset-credit spending | `/codex-status`, `/codex-reset-limit` (+ aliases `/codex-usage`, `/codex-reset`) |
-| `commit.ts` | Stage all changes and create a local commit | `/commit` |
-| `figma-context.ts` | Figma screen context tool with a private cache | `figma_get_screen_context` tool |
-| `later.ts` | Schedule commands or messages after a delay or at `HH:MM`; interactive task menu, in-memory only, `/later list`, `/later cancel` | `/later` |
-| `orca-ralphex-status.ts` | Report Ralphex progress to the Orca hook (advisory, never blocks) | — |
-| `pi-fleet.ts` | Multi-session Pi team coordination: locks, messages, delegation | `/fleet`, fleet tools |
-| `toolkit.ts` | Installation diagnostics | `/pi-toolkit-doctor` |
-| `zai-status.ts` | Z.ai (GLM) Coding Plan quota windows | `/zai-usage` |
+| `later.ts` | `/later`, `/later list`, `/later cancel [<id>\|all]` | In-memory schedules; interactive UI is optional and tasks disappear on reload or session change. |
+| `btw/` | `/btw [question]` | Independent side request; optional `PI_BTW_MODEL`; up to 20 in-memory dialogs; does not enter the main history. |
+| `recap.ts` | `/recap [refresh\|auto on\|auto off\|status]` | Independent request with cache; automatic resume recap is off by default and needs no external service. |
+
+### Code quality
+
+| Extension | Syntax | State, dependencies, and limits |
+| --- | --- | --- |
+| `simplify` skill | `/simplify [--check] [path]` | Uses the bundled skill and existing project checks; `--check` is read-only and no extra agent or provider is required. |
+| `verify` skill | `/verify [scenario]` | Uses safe local project tools; reports `PASS`, `FAIL`, `BLOCKED`, or `NOT RUN`; it never fixes code or performs production actions. |
+| `commit.ts` | `/commit` | Requires `PI_COMMIT_MODEL`; stages all changes and creates a local commit, but never pushes. |
+
+### Context and interface
+
+| Extension | Syntax | State, dependencies, and limits |
+| --- | --- | --- |
+| `context/` | `/context` | Local, approximate context-window estimate; no model request and no automatic `/compact`. |
+| `focus.ts` | `/focus [on\|off\|status]` | Public TUI controls collapse tool output and show work stats; standard tool rows cannot always be hidden. |
+| `pi-fleet.ts` | `/fleet ...` and Fleet tools | Coordinates sessions and file ownership; requires only the Pi runtime and does not replace Pi's renderer. |
+
+### Delivery
+
+| Extension | Syntax | State, dependencies, and limits |
+| --- | --- | --- |
+| `ship/` | `/ship`, `/ship push`, `/ship pr`, `/ship test [task-id ...] [--pipeline name]`, `/ship pr --test ...` | Uses Git and optional `cdt.yaml`; no `gh`, `glab`, REST API, token, or production pipeline is required. |
+| `plan/`, `ralphex/` | `/ralphex-plan`, `/ralphex-exec`, `/ralphex-auto`, `/ralphex-review`, `/ralphex-loop`, `/ralphex-models` | Planning and review workflows are optional; Ralphex release flows have their own CDT and Claude/Orca prerequisites. |
+
+### Analytics and recovery
+
+| Extension | Syntax | State, dependencies, and limits |
+| --- | --- | --- |
+| `insights/` | `/insights [7d\|30d\|Nd] [--project <path>\|--all]`, `/insights on\|off\|clear` | Local privacy-preserving metadata and offline HTML; collection is optional and no external provider is required. |
+| `rewind/` | `/rewind`, `/rewind status`, `/rewind on\|off\|list\|clear`, `/rewind preview`, `/rewind restore <id>`, `/rewind undo` | Private checkpoints outside the repository; restores only supported file changes and Pi dialog navigation. |
+
+### Other toolkit modules
+
+`backlog-choice.ts` provides `backlog_choice`; `codex-accounts.ts`, `codex-status.ts`, `zai-status.ts`, `figma-context.ts`, `orca-ralphex-status.ts`, and `toolkit.ts` provide their existing account, quota, Figma, Ralphex-status, and diagnostics commands/tools. They remain independently selectable through the package configuration.
+
+### Compact command reference
+
+```text
+/later                         # open the in-memory task menu
+/btw explain this error        # ask a side question without queueing the main agent
+/recap refresh                 # refresh the separate cached recap
+/simplify --check src/file.ts  # inspect only; do not edit
+/verify login flow             # run a safe observable scenario
+/context                      # show approximate local context usage
+/focus on                     # collapse tool output and show work statistics
+/commit                       # create a local commit; never push
+/ship push                    # preview, confirm, and push the current branch
+/ship pr                      # push and print a PR/MR preparation link
+/ship test TASK-1 --pipeline qa
+/ship pr --test TASK-1       # optional CDT test plus delivery flow
+/insights 30d --project .    # generate a local offline report
+/rewind preview               # preview a supported checkpoint restoration
+/rewind restore <id>          # restore files after conflict checks and confirmation
+```
+
+All stateful features are local to the current Pi/project context: `/later` and `/btw` keep bounded in-memory state, `/recap` caches by session context, `/focus` restores its saved TUI settings, `/insights` stores minimal local metadata, and `/rewind` stores private checkpoints. Commands that need a model use the current model unless their documented environment variable or workflow configuration selects one explicitly. Missing optional UI, CDT, Orca, or external project tooling is reported as unavailable rather than replaced silently.
+
+Delivery boundaries are intentionally explicit: `/commit` stages changes and creates only a local commit; `/ship push` previews and confirms a normal push of the current branch; `/ship pr` performs that delivery and prints a sanitized GitHub/GitLab comparison or MR preparation URL, but does not create or verify a PR/MR. `/ship test` runs only a selected non-production CDT test pipeline and does not add toolkit Git operations. `/ship pr --test` combines the test pipeline with delivery only when CDT's inspected Git effects are known and separately confirmed; it refuses unknown effects and avoids duplicate actions already performed by CDT.
 
 ## Prompts
 
@@ -209,9 +254,9 @@ Environment variables (values are never stored in this repository):
 | Variable | Purpose |
 | --- | --- |
 | `FIGMA_TOKEN` | Figma API access for `figma_get_screen_context` |
-| `PI_COMMIT_MODEL` | Required model for `/commit`, e.g. `zai/glm-5.3-flash` |
-| `PI_BTW_MODEL` | Optional `provider/model` used for `/btw` side requests |
-| `PI_RECAP_MODEL` | Optional `provider/model` used for `/recap` side requests |
+| `PI_COMMIT_MODEL` | Required `provider/model` for `/commit`, e.g. `zai/glm-5.3-flash`; `/commit` reports a configuration error when it is absent |
+| `PI_BTW_MODEL` | Optional `provider/model` used for `/btw` side requests; unset uses the current model |
+| `PI_RECAP_MODEL` | Optional `provider/model` used for `/recap` side requests; unset uses the current model |
 | `PI_CODEX_USER_AGENT` | Override the pinned Codex CLI user agent used by the ChatGPT bridge |
 | `ASK_CLAUDE_MODEL`, `ASK_CLAUDE_EFFORT` | Ralphex review model and effort, default `opus` / `high` |
 | `RALPHEX_WORKER_IDLE_TIMEOUT_MS` | Worker watchdog, default 10 minutes (`0` disables) |
@@ -220,7 +265,9 @@ Environment variables (values are never stored in this repository):
 
 `config/settings.example.json` documents sanitized defaults and is never copied over the active Pi settings automatically.
 
-Command boundaries worth knowing: `/later` without arguments opens a task menu for creating, running, editing, rescheduling, or cancelling tasks; `/later cancel` opens a task picker, while `/later cancel all` remains an explicit immediate action. `/btw` runs an independent request without waiting for or adding to the main agent queue; Esc only closes the overlay, Ctrl+C cancels the side request, and Ctrl+Y pastes the selected dialog into the editor without submitting it. Side dialogs stay in memory for the current session only (up to 20 dialogs and a bounded total size). `/recap` displays a separate, concise summary and caches it until the active branch changes; `refresh` forces a new request. Automatic recap is off by default and only runs after `/recap auto on`, when a resumed session has been inactive for at least 30 minutes. It never blocks the new user message. `/context` reads Pi's public context-usage estimate and the active compaction-aware transcript locally; its category breakdown is approximate, may contain an unallocated portion, and shows unknown rather than zero after compaction until Pi reports fresh usage. `/insights [7d|30d|Nd]` reads saved sessions through Pi's public SessionManager APIs, aggregates only the selected active branches, and writes a standalone HTML report under the private Pi data directory (`$PI_CODING_AGENT_DIR/pi-toolkit/insights/reports/`, or `~/.pi/agent/...`); it never writes inside the project. The report has inline CSS only, makes no network requests, and shows activity, models, projects, tokens, cost, confirmed command/tool/skill events, transparent rule-based recommendations, and source/coverage limits. It optionally reads only the `rule` field from the current project's `.pi/feedback-memory/memory.json`; it does not modify that file or include evidence, original messages, credentials, or raw logs. It supports `--project <path>` or `--all`. It also reads minimal confirmed toolkit usage events when collection is enabled; command names mentioned in text, installed extensions, and file modification times are not counted as calls. Use `/insights on|off|clear`; metadata is local, argument-free, retained for 90 days, and may be incomplete for damaged sessions or uninstrumented commands. Costs are shown only when session usage contains a reported value; zero and unknown remain distinct. It never calls a model, runs `/compact`, or prints full tool output. The command reports the generated path and suggests opening it locally without launching an external application. `/focus` uses only public TUI controls to collapse tool output and show read/changed file counts, active tools, elapsed time, and line deltas when Pi supplies explicit reliable data. `/rewind` creates private checkpoints outside the repository at each user-task boundary. With no arguments it lists user tasks on the active branch, labels fully protected, partially protected, and dialog-only points, and offers restore code and dialog, code only, dialog only, preview, or cancel. Dialog restoration uses Pi's public `navigateTree()` to move to the state before the selected user message; it never edits JSONL, deletes branches, or submits returned messages. File restoration requires a complete checkpoint, rechecks conflicts and Fleet ownership, and creates an undo checkpoint. Combined restoration preflights both sides and, if navigation fails after files changed, reports the explicit undo path. The menu is unavailable while Pi is responding, has queued work, or another rewind is running; cancellation leaves files and conversation position unchanged. It records only files touched by successful standard `edit` and `write` tool calls; repeated writes retain the first original and latest confirmed state. Bash and unknown potentially mutating tools make a checkpoint incomplete rather than attributing a Git diff. `/rewind status`, `/rewind on`, `/rewind off`, `/rewind list`, and `/rewind clear` manage collection. Checkpoint failures never fail the agent task, but are reported as missing protection. Checkpoints are session- and branch-associated, and switching, forking, or tree navigation closes the active task. It does not replace Pi's renderer, hide errors, prompts, user messages, or final answers; standard tool rows may remain visible because the public API exposes expansion control rather than arbitrary row filtering. `/ship` previews staged, unstaged, and untracked files before confirmation, can push the current branch with `/ship push`, and can push plus generate (but never create or verify) a GitHub/GitLab PR/MR preparation link with `/ship pr`. Optional CDT test builds are available only when the project has `cdt.yaml`: use `/ship test [task-id ...] [--pipeline name]`, or combine them with `/ship pr --test [task-id ...] [--pipeline name]`. CDT inspection rejects production-like and ambiguous pipelines, shows platforms, version/artifact destinations, and Git effects before confirmation, and does not add toolkit Git operations to test-only runs. Combined delivery refuses unknown custom Git effects and avoids duplicate commit/push actions already declared by a successful pipeline. A running or failed CDT release stops Git continuation and reports its `runId` when available. It refuses detached or in-progress Git states, force pushes, ambiguous remotes without a choice, and changes made after preview; unknown platforms are reported without an invented link. `/commit` lists untracked files in a warning before staging and never pushes; a Codex reset-credit request (`/codex-reset-limit`) is never retried automatically because a timeout may still have consumed the credit; Figma exports cache in the private toolkit directory (`~/.pi/agent/cache/figma/` or `PI_CODING_AGENT_DIR`), never in the working repository, and the last good generation stays readable if a refresh fails; `/later` is in-memory only — switching or forking sessions, shutdown, or `/reload` clears its tasks.
+Command boundaries worth knowing: `/later` without arguments opens a task menu for creating, running, editing, rescheduling, or cancelling tasks; `/later cancel` opens a task picker, while `/later cancel all` remains an explicit immediate action. `/btw` runs an independent request without waiting for or adding to the main agent queue; Esc only closes the overlay, Ctrl+C cancels the side request, and Ctrl+Y pastes the selected dialog into the editor without submitting it. Side dialogs stay in memory for the current session only (up to 20 dialogs and a bounded total size). `/recap` displays a separate, concise summary and caches it until the active branch changes; `refresh` forces a new request. Automatic recap is off by default and only runs after `/recap auto on`, when a resumed session has been inactive for at least 30 minutes. It never blocks the new user message. `/context` reads Pi's public context-usage estimate and the active compaction-aware transcript locally; its category breakdown is approximate, may contain an unallocated portion, and shows unknown rather than zero after compaction until Pi reports fresh usage. `/insights [7d|30d|Nd]` reads saved sessions through Pi's public SessionManager APIs, aggregates only the selected active branches, and writes a standalone HTML report under the private Pi data directory (`$PI_CODING_AGENT_DIR/pi-toolkit/insights/reports/`, or `~/.pi/agent/...`); it never writes inside the project. The report has inline CSS only, makes no network requests, and shows activity, models, projects, tokens, cost, confirmed command/tool/skill events, transparent rule-based recommendations, and source/coverage limits. It optionally reads only the `rule` field from the current project's `.pi/feedback-memory/memory.json`; it does not modify that file or include evidence, original messages, credentials, or raw logs. It supports `--project <path>` or `--all`. It also reads minimal confirmed toolkit usage events when collection is enabled; command names mentioned in text, installed extensions, and file modification times are not counted as calls. Use `/insights on|off|clear`; metadata is local, argument-free, retained for 90 days, and may be incomplete for damaged sessions or uninstrumented commands. `/insights clear` removes collected usage metadata and generated reports; `/insights off` stops future collection without deleting existing data.
+
+Insights reports and usage metadata live under the private Pi data directory, never in the project tree. Rewind checkpoint metadata and content blobs use a separate private, repository/worktree-keyed Pi directory; retention limits and `/rewind clear` remove old checkpoints, while `/rewind off` stops new snapshots without deleting existing ones. Costs are shown only when session usage contains a reported value; zero and unknown remain distinct. It never calls a model, runs `/compact`, or prints full tool output. The command reports the generated path and suggests opening it locally without launching an external application. `/focus` uses only public TUI controls to collapse tool output and show read/changed file counts, active tools, elapsed time, and line deltas when Pi supplies explicit reliable data. `/rewind` creates private checkpoints outside the repository at each user-task boundary. With no arguments it lists user tasks on the active branch, labels fully protected, partially protected, and dialog-only points, and offers restore code and dialog, code only, dialog only, preview, or cancel. Dialog restoration uses Pi's public `navigateTree()` to move to the state before the selected user message; it never edits JSONL, deletes branches, or submits returned messages. File restoration requires a complete checkpoint, rechecks conflicts and Fleet ownership, and creates an undo checkpoint. Combined restoration preflights both sides and, if navigation fails after files changed, reports the explicit undo path. The menu is unavailable while Pi is responding, has queued work, or another rewind is running; cancellation leaves files and conversation position unchanged. It records only files touched by successful standard `edit` and `write` tool calls; repeated writes retain the first original and latest confirmed state. Bash and unknown potentially mutating tools make a checkpoint incomplete rather than attributing a Git diff. External services, databases, operating-system state, Git index/history, user stashes, symlinks, secrets, files outside the worktree, and oversized or otherwise unsupported files are never promised as restorable; incomplete points are labeled and cannot be treated as a safe full rollback. `/rewind status`, `/rewind on`, `/rewind off`, `/rewind list`, and `/rewind clear` manage collection. Checkpoint failures never fail the agent task, but are reported as missing protection. Checkpoints are session- and branch-associated, and switching, forking, or tree navigation closes the active task. It does not replace Pi's renderer, hide errors, prompts, user messages, or final answers; standard tool rows may remain visible because the public API exposes expansion control rather than arbitrary row filtering. `/ship` previews staged, unstaged, and untracked files before confirmation, can push the current branch with `/ship push`, and can push plus generate (but never create or verify) a GitHub/GitLab PR/MR preparation link with `/ship pr`. Optional CDT test builds are available only when the project has `cdt.yaml`: use `/ship test [task-id ...] [--pipeline name]`, or combine them with `/ship pr --test [task-id ...] [--pipeline name]`. CDT inspection rejects production-like and ambiguous pipelines, shows platforms, version/artifact destinations, and Git effects before confirmation, and does not add toolkit Git operations to test-only runs. Combined delivery refuses unknown custom Git effects and avoids duplicate commit/push actions already declared by a successful pipeline. A running or failed CDT release stops Git continuation and reports its `runId` when available. It refuses detached or in-progress Git states, force pushes, ambiguous remotes without a choice, and changes made after preview; unknown platforms are reported without an invented link. `/commit` lists untracked files in a warning before staging and never pushes; a Codex reset-credit request (`/codex-reset-limit`) is never retried automatically because a timeout may still have consumed the credit; Figma exports cache in the private toolkit directory (`~/.pi/agent/cache/figma/` or `PI_CODING_AGENT_DIR`), never in the working repository, and the last good generation stays readable if a refresh fails; `/later` is in-memory only — switching or forking sessions, shutdown, or `/reload` clears its tasks.
 
 ## Update and uninstall
 

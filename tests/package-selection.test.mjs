@@ -45,6 +45,11 @@ test("selection example names real entry points exposed by the package manifest"
   assert.deepEqual(manifest.pi.extensions, ["./extensions/*.ts", "./extensions/*/index.ts"]);
   assert.equal(example.packages.length, 1);
   assert.equal(packageConfig.source, "git:github.com/Sergionius/pi-toolkit");
+  assert.deepEqual(packageConfig.skills, []);
+  assert.deepEqual(packageConfig.prompts, []);
+  const readme = await readFile(join(root, "README.md"), "utf8");
+  assert.match(readme, /optional CDT/i);
+  assert.match(readme, /missing optional UI, CDT, Orca/i);
   const selected = packageConfig.extensions.map((path) => {
     assert.match(path, /^\+extensions\/[\w/-]+\.ts$/);
     return path.slice(1);
@@ -56,6 +61,7 @@ test("selection example names real entry points exposed by the package manifest"
     "extensions/later.ts",
   ]);
   const all = await entryPoints();
+  assert.ok(!all.some((path) => path.startsWith("extensions/lib/")), "shared libraries must not be package entry points");
   assert.deepEqual(all, [
     "extensions/backlog-choice.ts",
     "extensions/btw/index.ts",
@@ -85,6 +91,15 @@ test("base selection registers only the base commands and backlog tool", async (
   const { commands, tools } = await registrations(selected);
   assert.deepEqual(commands.sort(), ["commit", "later"]);
   assert.deepEqual(tools, ["backlog_choice"]);
+});
+
+test("package resources have no duplicate commands or prompt template names", async () => {
+  const promptFiles = (await readdir(join(root, "prompts"))).filter((name) => name.endsWith(".md"));
+  assert.equal(new Set(promptFiles).size, promptFiles.length);
+  assert.equal(new Set(manifest.pi.prompts).size, manifest.pi.prompts.length);
+
+  const { commands } = await registrations(await entryPoints());
+  assert.equal(new Set(commands).size, commands.length, "entry points must not register duplicate commands");
 });
 
 test("public README stays English-only and documents only real entry points", async () => {

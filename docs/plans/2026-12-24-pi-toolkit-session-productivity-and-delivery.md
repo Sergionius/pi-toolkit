@@ -647,18 +647,25 @@
 - Modify: `tests/package-selection.test.mjs`
 - Modify: `tests/duo.test.mjs`
 
-- [ ] Систематизировать README по группам возможностей: повседневная работа, качество кода, контекст, доставка, аналитика и восстановление.
-- [ ] Для каждой команды указать синтаксис, примеры, зависимости, управление состоянием и ограничения.
-- [ ] Сохранить англоязычную публичную документацию и существующий компактный формат справочника.
-- [ ] Документировать `PI_BTW_MODEL`, `PI_RECAP_MODEL` и существующий `PI_COMMIT_MODEL`.
-- [ ] Описать различие между `/commit`, `/ship push`, `/ship pr`, `/ship test` и комбинированным режимом.
-- [ ] Описать хранение и удаление данных `/insights` и контрольных точек `/rewind`.
-- [ ] Зафиксировать ограничения восстановления bash-изменений, внешних побочных эффектов и неподдерживаемых файлов.
-- [ ] Сохранить существующую минимальную выборочную конфигурацию пакета и привести дополнительные примеры подключения новых возможностей без обязательного включения всего набора.
-- [ ] Проверить, что общие библиотеки не загружаются как самостоятельные расширения.
-- [ ] Проверить отсутствие дублирования имён команд, конфликтов prompt templates и регистрации вспомогательных модулей.
-- [ ] Проверить совместную работу новых расширений и сохранение существующих сценариев `/duo`, `/discuss`, `/commit`, `/later`, Fleet и Ralphex.
-- [ ] Убедиться, что ни одна новая возможность не требует обязательной установки CDT, Orca или отдельного провайдера для загрузки пакета.
+- [x] Систематизировать README по группам возможностей: повседневная работа, качество кода, контекст, доставка, аналитика и восстановление.
+- [x] Для каждой команды указать синтаксис, примеры, зависимости, управление состоянием и ограничения.
+- [x] Сохранить англоязычную публичную документацию и существующий компактный формат справочника.
+- [x] Документировать `PI_BTW_MODEL`, `PI_RECAP_MODEL` и существующий `PI_COMMIT_MODEL`.
+- [x] Описать различие между `/commit`, `/ship push`, `/ship pr`, `/ship test` и комбинированным режимом.
+- [x] Описать хранение и удаление данных `/insights` и контрольных точек `/rewind`.
+- [x] Зафиксировать ограничения восстановления bash-изменений, внешних побочных эффектов и неподдерживаемых файлов.
+- [x] Сохранить существующую минимальную выборочную конфигурацию пакета и привести дополнительные примеры подключения новых возможностей без обязательного включения всего набора.
+- [x] Проверить, что общие библиотеки не загружаются как самостоятельные расширения.
+- [x] Проверить отсутствие дублирования имён команд, конфликтов prompt templates и регистрации вспомогательных модулей.
+- [x] Проверить совместную работу новых расширений и сохранение существующих сценариев `/duo`, `/discuss`, `/commit`, `/later`, Fleet и Ralphex.
+- [x] Убедиться, что ни одна новая возможность не требует обязательной установки CDT, Orca или отдельного провайдера для загрузки пакета.
+
+## Execution Notes
+
+- Task 19 reorganized the public README into workflow groups, added a compact command reference, and documented state, dependencies, limits, model environment variables, delivery boundaries, local data retention, and rewind safety limitations.
+- Preserved the minimal package-selection example while explicitly disabling optional skills and prompts; documented independent extension opt-ins in the README.
+- Added registration checks for shared-library exclusion, duplicate commands and prompt names, and compatibility documentation for existing Duo, Discuss, Fleet, Commit, Later, and Ralphex workflows.
+- Verified with `node --test tests/package-load.test.mjs tests/package-selection.test.mjs tests/duo.test.mjs` and `npm test` (234 tests and the wrapper check passed).
 
 ## Validation
 

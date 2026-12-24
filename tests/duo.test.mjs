@@ -47,6 +47,12 @@ test("discuss exchanges arguments after independent research without editing fil
 
 test("README documents each prompt separately and mentions no removed capability", async () => {
   const readme = await readFile(resolve(root, "README.md"), "utf8");
+  for (const section of ["Everyday work", "Code quality", "Context and interface", "Delivery", "Analytics and recovery"]) {
+    assert.ok(readme.includes(`### ${section}`), `README must keep the ${section} capability group`);
+  }
+  for (const command of ["/commit", "/later", "/fleet", "/ralphex-plan", "/duo", "/discuss"]) {
+    assert.ok(readme.includes(command), `README must preserve ${command}`);
+  }
   for (const name of ["duo", "discuss"]) {
     assert.ok(readme.includes(`### \`/${name}\``));
     assert.match(readme, new RegExp(`/${name} (?:fix|investigate)`));

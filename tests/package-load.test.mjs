@@ -98,6 +98,7 @@ function fakeCommandContext(inputAnswer) {
 }
 
 test("all extension entry points load and register expected commands once", async () => {
+  assert.ok(extensionFiles.every((path) => !path.startsWith("extensions/lib/")), "shared libraries are not entry points");
   const pi = fakePi();
   for (const relative of extensionFiles) {
     const imported = await jiti.import(join(root, relative));
