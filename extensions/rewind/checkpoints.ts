@@ -21,6 +21,7 @@ export type Checkpoint = {
   complete: boolean;
   limitations: string[];
   outcome?: "active" | "completed" | "aborted" | "error";
+  undoOf?: string;
 };
 
 export type FileChangeKind = "create" | "modify" | "delete" | "unchanged" | "unsupported";

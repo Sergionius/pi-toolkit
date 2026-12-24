@@ -1,5 +1,7 @@
 import type { Exec, ExecResult } from "../commit";
-import { access } from "node:fs/promises";
+import { access, lstat, readlink } from "node:fs/promises";
+import { createReadStream } from "node:fs";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 
 export type GitFileChange = {
@@ -19,6 +21,7 @@ export type RepositoryInfo = {
   remotes: RemoteInfo[];
   changes: GitFileChange[];
   head?: string;
+  fingerprint?: string;
   operation?: string;
 };
 
@@ -53,11 +56,9 @@ export function parsePorcelainStatus(raw: string): GitFileChange[] {
     const record = records[i];
     const index = record[0] ?? " ";
     const worktree = record[1] ?? " ";
-    let path = record.slice(3);
-    if (index === "R" || index === "C") {
-      const next = records[i + 1];
-      if (next !== undefined) { path = next; i += 1; }
-    }
+    const path = record.slice(3);
+    // In -z mode the destination comes first, then the original name.
+    if (index === "R" || index === "C") i += 1;
     const staged = index !== " " && index !== "?";
     const unstaged = worktree !== " " && worktree !== "?";
     const kind = index === "?" && worktree === "?" ? "untracked" : staged && unstaged ? "both" : staged ? "staged" : "unstaged";
@@ -84,12 +85,29 @@ export async function inspectRepository(cwd: string, exec: Exec): Promise<Reposi
   const gitDir = await success(exec, root, ["rev-parse", "--absolute-git-dir"]);
   const operation = await operationFromGitDir(gitDir);
   if (operation) throw new Error(`Finish the active Git operation first: ${operation}`);
-  const status = await run(exec, root, ["status", "--porcelain=v1", "-z"]);
+  const status = await run(exec, root, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]);
   if (status.code !== 0) throw new Error(status.stderr.trim() || "Could not inspect Git status");
   const changes = parsePorcelainStatus(status.stdout);
   if (changes.some((change) => ["U", "A", "D"].includes(change.index) && ["U", "A", "D"].includes(change.worktree))) {
     throw new Error("Resolve Git conflicts before shipping");
   }
+  const digest = createHash("sha256").update(status.stdout);
+  if (changes.length) {
+    digest.update(await success(exec, root, ["ls-files", "--stage", "-z"]));
+    for (const change of changes) {
+      const path = join(root, change.path);
+      const stat = await lstat(path).catch(error => { if (error.code !== "ENOENT") throw error; });
+      if (!stat) { digest.update("absent"); continue; }
+      digest.update(`${stat.mode}:`);
+      if (stat.isSymbolicLink()) digest.update(await readlink(path));
+      else if (stat.isFile()) {
+        const content = createHash("sha256");
+        for await (const chunk of createReadStream(path)) content.update(chunk);
+        digest.update(content.digest());
+      } else throw new Error(`Cannot safely preview ${change.path}`);
+    }
+  }
+  const fingerprint = digest.digest("hex");
   const remoteNames = (await success(exec, root, ["remote"])).split(/\r?\n/).filter(Boolean);
   const remotes: RemoteInfo[] = [];
   for (const name of remoteNames) {
@@ -101,7 +119,7 @@ export async function inspectRepository(cwd: string, exec: Exec): Promise<Reposi
   const upstreamRemote = upstream?.split("/")[0];
   const selected = upstreamRemote ? remotes.find((remote) => remote.name === upstreamRemote) : remotes.length === 1 ? remotes[0] : undefined;
   const headResult = await run(exec, root, ["rev-parse", "--short", "HEAD"]);
-  return { root, branch, upstream, remote: selected, remotes, changes, head: headResult.code === 0 ? headResult.stdout.trim() : undefined };
+  return { root, branch, upstream, remote: selected, remotes, changes, fingerprint, head: headResult.code === 0 ? headResult.stdout.trim() : undefined };
 }
 
 export function selectRemote(info: RepositoryInfo, name?: string): RemoteInfo {
@@ -143,5 +161,5 @@ export async function pushBranch(info: RepositoryInfo, remote: RemoteInfo, exec:
 }
 
 export function snapshotKey(info: RepositoryInfo): string {
-  return JSON.stringify({ branch: info.branch, head: info.head, changes: info.changes });
+  return JSON.stringify({ branch: info.branch, head: info.head, changes: info.changes, fingerprint: info.fingerprint, remotes: info.remotes });
 }

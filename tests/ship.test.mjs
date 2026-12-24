@@ -41,6 +41,29 @@ test("ship push previews and pushes a clean branch without creating an empty com
   } finally { await rm(repo, { recursive: true, force: true }); await rm(remote, { recursive: true, force: true }); }
 });
 
+test("both Git flows reject changed contents with unchanged porcelain status", async () => {
+  const repo = await mkdtemp(join(tmpdir(), "ship-change-"));
+  try {
+    await git(repo, "init", "-qb", "feature");
+    await git(repo, "remote", "add", "origin", join(repo, "unused.git"));
+    const file = join(repo, "new.txt");
+    const { ctx, notifications } = context(repo);
+    let confirmations = 0;
+    ctx.ui.confirm = async () => { confirmations++; await writeFile(file, "third"); return true; };
+    const pi = { exec(command, args) {
+      assert.ok(!["add", "commit", "push"].includes(args[0]));
+      return run(command, args, repo);
+    } };
+    await writeFile(file, "first");
+    await ship.runShip(pi, ctx, "push");
+    assert.match(notifications.at(-1).message, /state changed/);
+    await writeFile(file, "other");
+    const result = await ship.runGitContinuation(pi, ctx, "pr", { gitActions: { actions: [], evidence: [] } }, { status: "success" });
+    assert.match(result, /state changed/);
+    assert.equal(confirmations, 2);
+  } finally { await rm(repo, { recursive: true, force: true }); }
+});
+
 test("ship cancellation performs no push", async () => {
   const repo = await mkdtemp(join(tmpdir(), "pi-toolkit-ship-cancel-"));
   try {

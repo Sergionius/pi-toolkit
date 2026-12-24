@@ -123,6 +123,15 @@ async function runGitContinuation(pi: ExtensionAPI, ctx: ShipContext, mode: Ship
   const known = analysis.gitActions.actions.concat(analysis.gitActions.evidence).join(" ").toLowerCase();
   const pipelineCommitted = /commit/.test(known);
   const pipelinePushed = /push/.test(known);
+  if (pipelineCommitted && info.changes.length) return "Git continuation stopped: uncommitted changes remain after CDT; review them manually";
+  if (!pipelinePushed) {
+    const warnings = [await fleetWarning(info, ctx), /^(main|master|trunk)$/.test(info.branch) ? "Primary branch" : undefined].filter(Boolean).join(" ");
+    const preview = scenarioText(mode, info, remote, target, warnings);
+    if (!await ctx.ui.confirm?.("Confirm Git delivery after CDT", preview)) return "Git continuation cancelled";
+    const before = snapshotKey(info);
+    info = await inspectRepository(ctx.cwd, exec);
+    if (snapshotKey(info) !== before) return "Git continuation stopped: repository state changed after confirmation";
+  } else if (info.changes.length) return "Git continuation stopped: uncommitted changes remain after CDT push";
   if (!pipelineCommitted && info.changes.length) {
     const commit = await commitAllChanges(ctx.cwd, exec);
     if (commit.committed) ctx.ui.notify(`Committed ${commit.hash}: ${commit.message}`, "info");
@@ -196,7 +205,7 @@ async function runShip(pi: ExtensionAPI, ctx: ShipContext, mode: ShipMode): Prom
   } catch (error) { ctx.ui.notify(`/ship partially completed; no automatic retry was made: ${error instanceof Error ? error.message : String(error)}`, "error"); }
 }
 
-export { runShip };
+export { runShip, runGitContinuation };
 
 export default function (pi: ExtensionAPI) {
   pi.registerCommand("ship", {

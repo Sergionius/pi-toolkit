@@ -81,6 +81,11 @@ export default function (pi: ExtensionAPI) {
       const current = getTracker(ctx);
       if (action === "on") { current.setEnabled(true); ctx.ui.notify("Rewind checkpoints are on.", "info"); return; }
       if (action === "off") { current.setEnabled(false); await current.reset(); ctx.ui.notify("Rewind checkpoints are off.", "info"); return; }
+      const blockedReason = () => unavailable(ctx, compacting) || (recovering ? "Another rewind operation is already in progress." : undefined);
+      if (!action || /^(restore|undo)(\s|$)/.test(action)) {
+        const reason = blockedReason();
+        if (reason) { ctx.ui.notify(reason, "warning"); return; }
+      }
       const paths = storageFor(trackerOptions(ctx));
       if (action === "clear") { await clearCheckpoints(paths); ctx.ui.notify("Saved rewind checkpoints were cleared.", "info"); return; }
       const checkpoints = await listCheckpoints(paths);
@@ -89,9 +94,6 @@ export default function (pi: ExtensionAPI) {
         return;
       }
       if (!action) {
-        const blocked = unavailable(ctx, compacting);
-        if (blocked) { ctx.ui.notify(blocked, "warning"); return; }
-        if (recovering) { ctx.ui.notify("Another rewind operation is already in progress.", "warning"); return; }
         const selection = await showMenu(ctx, checkpoints);
         if (!selection.task || !selection.action || selection.action === "cancel") return;
         if (selection.action === "preview") { await previewTask(ctx, selection.task, checkpoints); return; }
@@ -113,11 +115,17 @@ export default function (pi: ExtensionAPI) {
         if (!ctx.ui.confirm || !(await ctx.ui.confirm("Confirm /rewind", needsCode && needsDialog ? "Restore the selected files and navigate before the task?" : needsCode ? `Restore ${preview!.files.length} file(s)?` : "Navigate to the conversation state before this task?"))) {
           ctx.ui.notify("Rewind cancelled; no files or conversation history changed.", "info"); return;
         }
+        const reason = blockedReason();
+        if (reason) { ctx.ui.notify(reason, "warning"); return; }
         recovering = true;
         try {
-          let result: { undo?: { id: string }; restored?: string[] } | undefined;
+          let result: Awaited<ReturnType<typeof restorePlan>> | undefined;
           if (needsCode) {
             result = await restoreFiles(ctx, task, checkpoints);
+            if (result.problems.length) {
+              ctx.ui.notify(`Rewind stopped; conversation unchanged: ${result.problems.join("; ")}`, "error");
+              return;
+            }
             ctx.ui.notify(`Restored ${result.restored?.length ?? 0} file(s).`, "info");
           }
           if (needsDialog) {
@@ -144,16 +152,23 @@ export default function (pi: ExtensionAPI) {
       const [command, id] = action.split(/\s+/, 2);
       const point = current.current;
       if (command === "preview" || command === "restore" || command === "undo") {
-        const selected = id ? checkpoints.find((candidate) => candidate.id === id) : command === "undo" ? checkpoints.at(-1) : point;
+        const selected = command === "undo"
+          ? checkpoints.findLast(candidate => candidate.undoOf && candidate.sessionId === ctx.sessionManager.getSessionId() && (!id || candidate.id === id))
+          : id ? checkpoints.find(candidate => candidate.id === id) : point;
+        if (command === "undo" && !selected) { ctx.ui.notify("No matching undo checkpoint for this session.", "warning"); return; }
         if (!selected) { ctx.ui.notify("A checkpoint id is required (use /rewind list).", "warning"); return; }
         const preview = await previewRestore({ cwd: ctx.cwd, sessionManager: ctx.sessionManager }, selected, checkpoints);
         if (command === "preview") { ctx.ui.notify(formatPreview(preview), "info"); return; }
         if (!preview.complete) { ctx.ui.notify(formatPreview(preview), "warning"); return; }
         if (!ctx.hasUI || !(await ctx.ui.confirm("Rewind files", `Restore ${preview.files.length} file(s) from ${selected.id}?`))) { ctx.ui.notify("Rewind cancelled.", "info"); return; }
+        const reason = blockedReason();
+        if (reason) { ctx.ui.notify(reason, "warning"); return; }
+        recovering = true;
         try {
           const result = await restorePlan({ cwd: ctx.cwd, sessionManager: ctx.sessionManager }, await buildRestorePlan({ cwd: ctx.cwd, sessionManager: ctx.sessionManager }, selected, checkpoints));
           ctx.ui.notify(result.problems.length ? `Rewind stopped after ${result.restored.length} file(s): ${result.problems.join("; ")}` : `Rewound ${result.restored.length} file(s). Undo checkpoint: ${result.undo.id}`, result.problems.length ? "warning" : "info");
         } catch (error) { ctx.ui.notify(`Rewind was not performed: ${error instanceof Error ? error.message : String(error)}`, "warning"); }
+        finally { recovering = false; }
         return;
       }
       ctx.ui.notify(`Rewind is ${current.isEnabled ? "on" : "off"}. ${point ? `Current checkpoint ${point.id}; ${point.complete ? "complete" : "incomplete"}.` : `${checkpoints.length} saved checkpoint(s).`} Use /rewind without arguments to browse tasks.`, "info");

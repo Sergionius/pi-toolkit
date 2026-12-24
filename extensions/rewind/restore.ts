@@ -1,7 +1,7 @@
 import { chmod, lstat, mkdir, readFile, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { createCheckpoint, listCheckpoints, recordExpectedState, storageFor, type Checkpoint, type CheckpointFile } from "./checkpoints.ts";
+import { createCheckpoint, listCheckpoints, writeCheckpoint, storageFor, type Checkpoint, type CheckpointFile } from "./checkpoints.ts";
 import { captureFileSnapshot, safeRelativePath, type FileSnapshot } from "./storage.ts";
 import { fleetRoot, listLocks, type LockRow } from "../lib/fleet-core.ts";
 
@@ -43,7 +43,8 @@ export async function buildRestorePlan(
   selected: Checkpoint,
   allCheckpoints?: Checkpoint[],
 ): Promise<RestorePlan> {
-  const points = await checkpointsOnActiveBranch(ctx, allCheckpoints || await listCheckpoints(storageFor({ repositoryRoot: ctx.cwd, worktreeRoot: ctx.cwd })));
+  // Undo is an exact inverse, not a cumulative rewind of subsequent tasks.
+  const points = selected.undoOf ? [] : (await checkpointsOnActiveBranch(ctx, allCheckpoints || await listCheckpoints(storageFor({ repositoryRoot: ctx.cwd, worktreeRoot: ctx.cwd })))).filter(point => !point.undoOf);
   const start = points.findIndex((point) => point.id === selected.id);
   if (start < 0) {
     if (selected.sessionId !== ctx.sessionManager.getSessionId()) return { checkpoint: selected, files: [], complete: false, limitations: ["The checkpoint is not from the active session"] };
@@ -101,7 +102,6 @@ export async function createUndoCheckpoint(ctx: Pick<ExtensionContext, "cwd" | "
     repositoryRoot: ctx.cwd, worktreeRoot: ctx.cwd, sessionId: ctx.sessionManager.getSessionId(),
     branchId: ctx.sessionManager.getLeafId() || "root", filePaths: paths,
   });
-  await recordExpectedState(storageFor({ repositoryRoot: ctx.cwd, worktreeRoot: ctx.cwd }), checkpoint, paths);
   return checkpoint;
 }
 
@@ -139,7 +139,14 @@ export async function restorePlan(ctx: Pick<ExtensionContext, "cwd" | "sessionMa
   const restored: string[] = [];
   const problems: string[] = [];
   for (const file of finalCheck.files) {
-    try { await applyFile(ctx.cwd, file, targetContent.get(file.path)); restored.push(file.path); }
+    try {
+      const current = await currentSnapshot(ctx.cwd, file.path);
+      if (!current.supported || current.exists !== file.expected!.exists || current.sha256 !== file.expected!.sha256 || current.mode !== file.expected!.mode) {
+        throw new Error("file changed during restore");
+      }
+      await applyFile(ctx.cwd, file, targetContent.get(file.path));
+      restored.push(file.path);
+    }
     catch (error) {
       problems.push(`${file.path}: ${error instanceof Error ? error.message : String(error)}`);
       for (const path of restored) {
@@ -150,6 +157,12 @@ export async function restorePlan(ctx: Pick<ExtensionContext, "cwd" | "sessionMa
       }
       break;
     }
+  }
+  if (!problems.length) {
+    // Expect the state we wrote, never a later manual edit read from disk.
+    undo.expected = Object.fromEntries(finalCheck.files.map(file => [file.path, file.target!]));
+    undo.undoOf = plan.checkpoint.id;
+    await writeCheckpoint(restoreStorage, undo);
   }
   return { undo, restored: problems.length ? [] : restored, problems };
 }

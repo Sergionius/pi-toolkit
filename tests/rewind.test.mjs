@@ -70,6 +70,16 @@ test("dialog-only rewind uses navigateTree before the selected task without touc
   } finally { await Promise.all([rm(root, { recursive: true, force: true }), rm(agent, { recursive: true, force: true })]); }
 });
 
+test("explicit restore and undo refuse active agents", async () => {
+  const harness = piHarness();
+  rewind.default(harness);
+  const messages = [];
+  const ctx = { cwd: process.cwd(), isIdle: () => false, sessionManager: { getSessionId: () => "busy" }, ui: { notify: message => messages.push(message) } };
+  for (const action of ["restore abc", "undo"]) await harness.commands.get("rewind")(action, ctx);
+  assert.equal(messages.length, 2);
+  for (const message of messages) assert.match(message, /active or queued/);
+});
+
 test("menu cancellation does not navigate or mutate files", async () => {
   const root = await mkdtemp(join(tmpdir(), "pi-rewind-cancel-"));
   const agent = await mkdtemp(join(tmpdir(), "pi-rewind-cancel-agent-"));

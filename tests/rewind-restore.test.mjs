@@ -44,7 +44,14 @@ test("builds cumulative plan and restores only confirmed files", async () => {
     const result = await restore.restorePlan(f.ctx, plan);
     assert.deepEqual(result.problems, []);
     assert.equal(await readFile(f.file, "utf8"), "original\n");
-    assert.ok(result.undo);
+    assert.equal(result.undo.undoOf, first.id);
+    const stored = await checkpoints.listCheckpoints(checkpoints.storageFor({ repositoryRoot: f.root, worktreeRoot: f.root }));
+    const inverse = await restore.buildRestorePlan(f.ctx, stored.find(cp => cp.id === result.undo.id), stored);
+    await writeFile(f.file, "manual edit");
+    await assert.rejects(restore.restorePlan(f.ctx, inverse), /differs/);
+    await writeFile(f.file, "original\n");
+    assert.deepEqual((await restore.restorePlan(f.ctx, inverse)).problems, []);
+    assert.equal(await readFile(f.file, "utf8"), "task two\n");
   } finally { await f.cleanup(); }
 });
 
