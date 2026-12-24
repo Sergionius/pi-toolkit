@@ -33,11 +33,14 @@ test("ship push previews and pushes a clean branch without creating an empty com
     await git(repo, "add", ".");
     await git(repo, "commit", "-qm", "chore: initial commit");
     await git(repo, "remote", "add", "origin", remote);
+    const branch = await git(repo, "branch", "--show-current");
+    const original = await git(repo, "rev-parse", "HEAD");
     const { ctx, notifications } = context(repo);
     await ship.runShip({ exec: (command, args, options) => run(command, args, options?.cwd ?? repo) }, ctx, "push");
     assert.match(notifications.at(-1).message, /Pushed/);
     assert.equal(await git(repo, "status", "--porcelain"), "");
-    assert.equal(await git(repo, "rev-parse", "--verify", "refs/remotes/origin/master").catch(() => ""), "");
+    assert.equal(await git(repo, "rev-parse", "HEAD"), original);
+    assert.equal(await git(remote, "rev-parse", "--verify", `refs/heads/${branch}`), original);
   } finally { await rm(repo, { recursive: true, force: true }); await rm(remote, { recursive: true, force: true }); }
 });
 
