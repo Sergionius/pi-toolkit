@@ -149,21 +149,21 @@
 - Modify: `tests/simplify.test.mjs`
 - Modify: `tests/verify.test.mjs`
 
-- [ ] Переписать README как короткую англоязычную страницу знакомства с продуктом, ориентируясь на 50–70 строк без искусственного уплотнения текста.
-- [ ] Начать с краткого объяснения назначения pi-toolkit и практической пользы пакета, а не перечисления внутренних модулей.
-- [ ] Оставить установку через npm, альтернативную установку из Git, минимальные требования, `/reload` и краткое предупреждение о доверии к устанавливаемому коду.
-- [ ] Разместить `/toolkit` и `/help` сразу после установки как основной способ знакомства с возможностями пакета. Показать несколько примеров поиска по задаче.
-- [ ] Оставить одну компактную таблицу наиболее полезных команд с короткими объяснениями, без повторного полного справочника и перечисления всех флагов.
-- [ ] Добавить заметные ссылки на справочник команд, Ralphex, настройку, инструкции для разработчиков и безопасность.
-- [ ] Перенести в `docs/commands.md` подробности повседневных команд, промптов, навыков, доставки, аналитики, восстановления, диагностики и остальных пользовательских возможностей. Описать управление палитрой и поведение алиаса при конфликтах.
-- [ ] Перенести в `docs/ralphex.md` настройку моделей, создание планов, выполнение, автономный режим, Claude review, возобновление работы и опциональный CDT-релиз.
-- [ ] Перенести в `docs/configuration.md` выборочное подключение модулей, аккаунты Codex, переменные окружения, интеграции, обновление, удаление и связанные ограничения. Явно указать подключение `+extensions/toolkit.ts` для пользователей минимальной конфигурации.
-- [ ] Сохранить существенные предупреждения о побочных эффектах, безопасности, хранении данных и внешних зависимостях. Удалять только дублирование, а не важные сведения.
-- [ ] Исправить относительные ссылки после переноса разделов. Проверить доступность документации из GitHub и опубликованного npm-пакета, используя подходящие для этих контекстов ссылки.
-- [ ] Добавить в `package.json` в список `files` только три новых публичных документа, не включая `docs/plans/`, внутренние планы и прочие служебные документы.
-- [ ] Перенести существующие проверки подробного синтаксиса, групп возможностей, промптов, навыков и путей расширений на соответствующие файлы документации. Сохранить проверку отсутствия удалённых возможностей и несуществующих точек входа.
-- [ ] Добавить проверки английского языка публичной документации, наличия `/toolkit` и `/help` в README, существования целевых файлов и корректности основных внутренних ссылок.
-- [ ] Убедиться, что справочник согласован с фактическим каталогом команд и не содержит неподдерживаемых вариантов вызова.
+- [x] Переписать README как короткую англоязычную страницу знакомства с продуктом, ориентируясь на 50–70 строк без искусственного уплотнения текста.
+- [x] Начать с краткого объяснения назначения pi-toolkit и практической пользы пакета, а не перечисления внутренних модулей.
+- [x] Оставить установку через npm, альтернативную установку из Git, минимальные требования, `/reload` и краткое предупреждение о доверии к устанавливаемому коду.
+- [x] Разместить `/toolkit` и `/help` сразу после установки как основной способ знакомства с возможностями пакета. Показать несколько примеров поиска по задаче.
+- [x] Оставить одну компактную таблицу наиболее полезных команд с короткими объяснениями, без повторного полного справочника и перечисления всех флагов.
+- [x] Добавить заметные ссылки на справочник команд, Ralphex, настройку, инструкции для разработчиков и безопасность.
+- [x] Перенести в `docs/commands.md` подробности повседневных команд, промптов, навыков, доставки, аналитики, восстановления, диагностики и остальных пользовательских возможностей. Описать управление палитрой и поведение алиаса при конфликтах.
+- [x] Перенести в `docs/ralphex.md` настройку моделей, создание планов, выполнение, автономный режим, Claude review, возобновление работы и опциональный CDT-релиз.
+- [x] Перенести в `docs/configuration.md` выборочное подключение модулей, аккаунты Codex, переменные окружения, интеграции, обновление, удаление и связанные ограничения. Явно указать подключение `+extensions/toolkit.ts` для пользователей минимальной конфигурации.
+- [x] Сохранить существенные предупреждения о побочных эффектах, безопасности, хранении данных и внешних зависимостях. Удалять только дублирование, а не важные сведения.
+- [x] Исправить относительные ссылки после переноса разделов. Проверить доступность документации из GitHub и опубликованного npm-пакета, используя подходящие для этих контекстов ссылки.
+- [x] Добавить в `package.json` в список `files` только три новых публичных документа, не включая `docs/plans/`, внутренние планы и прочие служебные документы.
+- [x] Перенести существующие проверки подробного синтаксиса, групп возможностей, промптов, навыков и путей расширений на соответствующие файлы документации. Сохранить проверку отсутствия удалённых возможностей и несуществующих точек входа.
+- [x] Добавить проверки английского языка публичной документации, наличия `/toolkit` и `/help` в README, существования целевых файлов и корректности основных внутренних ссылок.
+- [x] Убедиться, что справочник согласован с фактическим каталогом команд и не содержит неподдерживаемых вариантов вызова.
 
 Предлагаемая структура README:
 
@@ -317,3 +317,14 @@ git diff --check
 - Name conflicts are left entirely to Pi: both commands are plain `registerCommand` calls, and the catalog's existing conflict-suffix handling keeps cards callable under whatever invocation name Pi assigns.
 - Validation: `node --test tests/toolkit.test.mjs tests/package-load.test.mjs tests/package-selection.test.mjs` (28 pass), `node --test tests/toolkit-catalog.test.mjs tests/toolkit-palette.test.mjs` (29 pass), `npm test` (277 pass, 0 fail), `git diff --check` clean, and `npm pack --dry-run` confirms `extensions/lib/toolkit-catalog.ts`, `extensions/lib/toolkit-palette.ts`, and `extensions/toolkit.ts` ship in the package (the three public docs belong to Task 4). No project formatter exists.
 - Limitation: interactive Pi scenarios (real TUI session, Orca terminal, themes, `/reload`, third-party `/help` conflict resolution) still require a human manual session per the plan's checklist and remain unverified in this worker.
+
+### Task 4
+
+- Rewrote `README.md` as a 52-line English product page: purpose-first intro (including the separate Flutter/tax repos), npm + Git install with requirements, trust warning, and `/reload`; `/toolkit` + `/help` with task-based search examples immediately after Install; one compact 12-row everyday-commands table; and a Documentation list linking the command reference, Ralphex workflows, configuration, contributing, and security.
+- Created `docs/commands.md` (capability groups, per-command details including palette controls, conflict-suffix alias behavior, non-TUI fallback, draft protection, and usage-event privacy), `docs/ralphex.md` (model setup, planning, execution, autonomous mode, Claude review, resume-after-failure, CDT release), and `docs/configuration.md` (selective loading with an explicit `+extensions/toolkit.ts` row for minimal setups, env variables, Codex accounts, integrations, update/uninstall). All essential side-effect, security, storage, and external-dependency warnings were carried over; only duplicated text was dropped.
+- README doc links use absolute GitHub blob URLs so they resolve on both GitHub and npmjs.com; the three docs use relative links valid on GitHub and in the npm package files.
+- `package.json` `files` now lists exactly `docs/commands.md`, `docs/ralphex.md`, `docs/configuration.md`; `docs/plans/` stays out of the package. Also fixed the moved-anchor link in `SECURITY.md` (selection guide now points to `docs/configuration.md#load-only-the-modules-you-need`) — a small necessary dependency of moving that section, recorded here per the task rules.
+- Adapted `tests/package-selection.test.mjs` (CDT/limits assertions now target `docs/commands.md`; new tests: English-only public docs, README advertises `/toolkit` and `/help`, link targets exist locally and in the repo, only real entry points are documented, exact npm `files` doc list, and a catalog-consistency check asserting every `toolkitCatalog` syntax appears verbatim and no unsupported `/command` is mentioned — numeric conflict suffixes and the Pi built-ins `/reload` `/compact` are allowed), `tests/duo.test.mjs` (capability groups, prompt sections, removed-capability guards now on `docs/commands.md` + `docs/ralphex.md`, light README advertisement checks), `tests/simplify.test.mjs` and `tests/verify.test.mjs` (syntax/skill/result checks now on `docs/commands.md`).
+- Verified Ralphex/rewind/ship/later syntaxes against the actual extension handlers before documenting them; the reference quotes the catalog syntax strings verbatim.
+- Validation: `node --test tests/package-selection.test.mjs tests/duo.test.mjs tests/simplify.test.mjs tests/verify.test.mjs` (20 pass), `npm test` (281 pass, 0 fail), `npm pack --dry-run` shows exactly the three public docs and no `plans` paths, `wc -l README.md` = 52, `git diff --check` clean. No project formatter exists; the markdown was hand-checked for table/heading structure.
+- Limitation: rendering checks in real GitHub/npm UIs and the interactive-Pi manual checklist remain unverified in this worker; automated link/syntax tests cover the structure instead.

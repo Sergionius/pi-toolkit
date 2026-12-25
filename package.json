@@ -19,6 +19,9 @@
     "skills/",
     "prompts/",
     "config/",
+    "docs/commands.md",
+    "docs/ralphex.md",
+    "docs/configuration.md",
     "CONTRIBUTING.md",
     "SECURITY.md"
   ],

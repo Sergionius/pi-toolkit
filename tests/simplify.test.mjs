@@ -52,7 +52,7 @@ test("simplify resources are included by the package manifest", async () => {
   assert.equal(existsSync(join(root, "prompts/simplify.md")), true);
   assert.equal(existsSync(join(root, "skills/simplify/SKILL.md")), true);
 
-  const readme = await read("README.md");
-  assert.match(readme, /`\/simplify \[--check\] \[path\]`/);
-  assert.match(readme, /`simplify` skill/);
+  const commandsDoc = await read("docs/commands.md");
+  assert.match(commandsDoc, /`\/simplify \[--check\] \[path\]`/);
+  assert.match(commandsDoc, /`simplify` skill/);
 });
