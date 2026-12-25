@@ -86,8 +86,10 @@ export class ToolkitPalette implements Component {
     if (this.keybindings.matches(data, "tui.select.pageDown")) { this.move(this.maxVisible); return; }
     if (this.keybindings.matches(data, "tui.select.confirm")) { this.confirm(); return; }
     if (this.keybindings.matches(data, "tui.select.cancel")) { this.cancel(); return; }
+    const previousQuery = this.query;
     this.search.handleInput(data);
-    this.refresh();
+    if (this.query !== previousQuery) this.refresh();
+    else this.tui.requestRender();
   }
 
   invalidate(): void { this.search.invalidate(); }
@@ -95,7 +97,8 @@ export class ToolkitPalette implements Component {
 
   private refresh(): void {
     this.filtered = searchCatalog(this.options.commands, this.search.getValue());
-    this.selected = clamp(this.selected, 0, Math.max(0, this.filtered.length - 1));
+    this.selected = 0;
+    this.windowStart = 0;
     this.tui.requestRender();
   }
 
@@ -201,7 +204,7 @@ export class ToolkitPalette implements Component {
 
   private row(content: string, inner: number): string {
     const line = truncateToWidth(content, inner);
-    return this.theme.fg("border", "│") + line + " ".repeat(Math.max(0, inner - visibleWidth(line))) + this.theme.fg("border", "│");
+    return this.theme.fg("border", "│ ") + line + " ".repeat(Math.max(0, inner - visibleWidth(line))) + this.theme.fg("border", " │");
   }
 }
 

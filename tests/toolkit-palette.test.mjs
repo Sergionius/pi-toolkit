@@ -175,13 +175,20 @@ test("long lists scroll and keep the selection visible", () => {
   assert.equal(palette.selectedCommand.name, "fleet");
 });
 
-test("narrow and wide terminals stay within the available width", () => {
+test("filtering after scrolling shows the first matching row", () => {
+  const { palette } = createPalette(fixture(), { maxVisible: 4 });
+  for (let i = 0; i < 8; i++) palette.handleInput(DOWN);
+  for (const key of "ship") palette.handleInput(key);
+  assert.ok(palette.render(64).some(line => line.includes("› /ship")));
+});
+
+test("narrow and wide terminals keep both borders aligned", () => {
   const { palette } = createPalette(fixture());
   for (const width of [200, 80, 64, 40, 30]) {
     const lines = palette.render(width);
     assert.ok(lines.length > 1, `width ${width}`);
-    const expected = Math.min(Math.max(width, Math.min(32, width)), 64);
-    for (const line of lines) assert.ok(visibleWidth(line) <= expected, `width ${width}: ${visibleWidth(line)}`);
+    const expected = Math.min(width, 64);
+    for (const line of lines) assert.equal(visibleWidth(line), expected, `width ${width}: ${visibleWidth(line)}`);
   }
   const wide = palette.render(200);
   assert.equal(visibleWidth(wide[0]), 64);

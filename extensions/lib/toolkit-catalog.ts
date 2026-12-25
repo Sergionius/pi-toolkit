@@ -394,13 +394,16 @@ export const toolkitCatalog: readonly ToolkitCatalogEntry[] = [
 /**
  * True when a pi.getCommands() sourceInfo.source points at this package, whether it was
  * installed from npm (npm:@sergionius/pi-toolkit), Git (git:github.com/Sergionius/pi-toolkit),
- * or a local directory (any path whose segments contain pi-toolkit).
+ * or a local directory named pi-toolkit.
  */
 export function isToolkitSource(source: string | undefined): boolean {
   if (!source) return false;
-  const normalized = source.toLowerCase();
-  if (normalized.includes("sergionius/pi-toolkit")) return true;
-  return normalized.split(/[\\/]/).includes("pi-toolkit");
+  const normalized = source.toLowerCase().replaceAll("\\", "/");
+  if (normalized.startsWith("npm:")) return /^npm:@sergionius\/pi-toolkit(?:@[^/]+)?$/.test(normalized);
+  if (/^(?:git:|https?:|ssh:|git@)/.test(normalized)) {
+    return /^(?:git:)?(?:(?:https?|ssh):\/\/)?(?:git@)?github\.com[/:]sergionius\/pi-toolkit(?:\.git)?\/?(?:[@#].+)?$/.test(normalized);
+  }
+  return /^(?:[a-z]:\/|\/|~\/|\.\.?\/)(?:.*\/)?pi-toolkit\/?$/.test(normalized) || normalized === "pi-toolkit";
 }
 
 /** Strip the numeric conflict suffix Pi adds to duplicate command names (btw:2 -> btw). */

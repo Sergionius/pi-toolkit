@@ -130,6 +130,11 @@ test("isToolkitSource accepts npm, Git, and local directory installs of this pac
   assert.equal(isToolkitSource("git:github.com/Sergionius/pi-toolkit"), true);
   assert.equal(isToolkitSource("/Users/dev/Developer/pi-toolkit"), true);
   assert.equal(isToolkitSource("C:\\dev\\pi-toolkit"), true);
+  assert.equal(isToolkitSource("npm:@sergionius/pi-toolkit@0.4.0"), true);
+  assert.equal(isToolkitSource("git:github.com/Sergionius/pi-toolkit@main"), true);
+  assert.equal(isToolkitSource("git:github.com/other/pi-toolkit"), false);
+  assert.equal(isToolkitSource("npm:@other/pi-toolkit"), false);
+  assert.equal(isToolkitSource("npm:@sergionius/pi-toolkit-extra"), false);
   assert.equal(isToolkitSource("npm:other-package"), false);
   assert.equal(isToolkitSource("git:github.com/other/toolbox"), false);
   assert.equal(isToolkitSource("/Users/dev/other-project"), false);
