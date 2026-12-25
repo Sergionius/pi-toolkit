@@ -75,17 +75,17 @@
 - Create: `extensions/lib/toolkit-palette.ts`
 - Create: `tests/toolkit-palette.test.mjs`
 
-- [ ] Реализовать TUI-компонент на существующем `@earendil-works/pi-tui`, используя принятые в проекте паттерны `ctx.ui.custom()`.
-- [ ] Сделать компактный интерфейс с полем поиска, группами команд, выделенной строкой, описанием выбранной команды и подсказками управления.
-- [ ] При открытии без запроса показывать наиболее полезные повседневные команды первыми, затем остальные категории. Не заполнять экран развёрнутыми описаниями всех команд одновременно.
-- [ ] Обновлять результаты непосредственно во время ввода, без отдельного подтверждения поиска.
-- [ ] Показывать для выделенной команды синтаксис, краткое назначение, один-два практических примера и существенные ограничения. Примеры не должны восприниматься как уже выполняемые действия.
-- [ ] Поддержать управление с клавиатуры: ввод и удаление текста, `↑` / `↓` для навигации, `Enter` для выбора, `Esc` для закрытия. Использовать переданный Pi менеджер клавиатурных привязок там, где он предоставляет соответствующие действия.
-- [ ] Реализовать прокрутку длинного списка, удержание выделенной строки в видимой области и корректное отображение в узком терминале без выхода за доступную ширину.
-- [ ] Использовать текущую тему Pi, читаемое выделение и корректное обрезание строк с учётом их экранной ширины. Не применять жёстко заданные ANSI-цвета.
-- [ ] Для пустого результата показывать `No matching commands` и возможность продолжить ввод или изменить запрос. `Enter` при отсутствии результата не должен возвращать команду.
-- [ ] Возвращать вызывающему обработчику выбранное имя команды либо признак отмены, не выполняя команду и не управляя редактором непосредственно из компонента.
-- [ ] Покрыть тестами навигацию, обновление фильтра, выбор, отмену, пустой результат, прокрутку и ограничение ширины.
+- [x] Реализовать TUI-компонент на существующем `@earendil-works/pi-tui`, используя принятые в проекте паттерны `ctx.ui.custom()`.
+- [x] Сделать компактный интерфейс с полем поиска, группами команд, выделенной строкой, описанием выбранной команды и подсказками управления.
+- [x] При открытии без запроса показывать наиболее полезные повседневные команды первыми, затем остальные категории. Не заполнять экран развёрнутыми описаниями всех команд одновременно.
+- [x] Обновлять результаты непосредственно во время ввода, без отдельного подтверждения поиска.
+- [x] Показывать для выделенной команды синтаксис, краткое назначение, один-два практических примера и существенные ограничения. Примеры не должны восприниматься как уже выполняемые действия.
+- [x] Поддержать управление с клавиатуры: ввод и удаление текста, `↑` / `↓` для навигации, `Enter` для выбора, `Esc` для закрытия. Использовать переданный Pi менеджер клавиатурных привязок там, где он предоставляет соответствующие действия.
+- [x] Реализовать прокрутку длинного списка, удержание выделенной строки в видимой области и корректное отображение в узком терминале без выхода за доступную ширину.
+- [x] Использовать текущую тему Pi, читаемое выделение и корректное обрезание строк с учётом их экранной ширины. Не применять жёстко заданные ANSI-цвета.
+- [x] Для пустого результата показывать `No matching commands` и возможность продолжить ввод или изменить запрос. `Enter` при отсутствии результата не должен возвращать команду.
+- [x] Возвращать вызывающему обработчику выбранное имя команды либо признак отмены, не выполняя команду и не управляя редактором непосредственно из компонента.
+- [x] Покрыть тестами навигацию, обновление фильтра, выбор, отмену, пустой результат, прокрутку и ограничение ширины.
 
 Ориентир интерфейса:
 
@@ -297,3 +297,13 @@ git diff --check
 - Подробная документация сохранена в тематических файлах и доступна пользователям GitHub и npm.
 - Существующие команды и выборочная конфигурация пакета сохраняют совместимость.
 - Все применимые автоматические проверки проходят успешно.
+
+## Execution Notes
+
+### Task 2
+
+- Implemented `extensions/lib/toolkit-palette.ts`: a `ToolkitPalette` TUI component built on `@earendil-works/pi-tui` (`Input` for the search field, theme `fg` colors only, `truncateToWidth`/`visibleWidth`/`wrapTextWithAnsi` for width-safe rendering), following the existing `ctx.ui.custom()` patterns from `extensions/btw/overlay.ts` and the Ralphex model picker. Navigation uses the Pi-provided `KeybindingsManager` (`tui.select.up/down/pageUp/pageDown/confirm/cancel`). A `showToolkitPalette(ctx, commands, initialQuery?)` helper resolves with `{ command }` or `null` (cancel) and leaves editor handling to the Task 3 handler.
+- Group headers render only for categories visible in the scroll window, so the default view shows Everyday commands first without listing every command's details at once.
+- Added `tests/toolkit-palette.test.mjs` (12 tests) covering default ordering and grouping, arrow/page navigation with wrapping and highlight, live filtering on each keystroke, Enter selection, Esc cancellation, empty-result state (Enter selects nothing, typing still works), scrolling with the selection kept visible, width limits at 200/80/64/40/30 columns, initial-query preselection, example/notes display, single-fire callbacks, and the `showToolkitPalette` wiring with a fake `ctx.ui.custom`.
+- Validation: `node --test tests/toolkit-palette.test.mjs` (12 pass), `node --test tests/toolkit-catalog.test.mjs` (16 pass), `npm test` (265 pass, 0 fail; confirms the new `extensions/lib/` module is not picked up as an extension entry point), `git diff --check` clean. No project formatter or typecheck command exists.
+- Limitation: the manual Pi checks (interactive TUI session, Orca terminal, light/dark themes, real `/reload` flow) require an interactive Pi session and could not run in this worker; they are covered by the plan's manual checklist for a human session and remain unverified here.
