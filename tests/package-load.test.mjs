@@ -130,6 +130,8 @@ test("all extension entry points load and register expected commands once", asyn
     "codex-account-switch",
     "codex-account-remove",
     "pi-toolkit-doctor",
+    "toolkit",
+    "help",
   ];
   for (const command of expected) {
     assert.equal(pi.commands.filter((name) => name === command).length, 1, `${command} must be registered once`);

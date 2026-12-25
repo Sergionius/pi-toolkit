@@ -91,6 +91,10 @@ test("base selection registers only the base commands and backlog tool", async (
   const { commands, tools } = await registrations(selected);
   assert.deepEqual(commands.sort(), ["commit", "later"]);
   assert.deepEqual(tools, ["backlog_choice"]);
+  assert.ok(!commands.includes("toolkit"), "the minimal config must not gain /toolkit automatically");
+  assert.ok(!commands.includes("help"), "the minimal config must not gain /help automatically");
+  assert.ok(!commands.includes("pi-toolkit-doctor"), "the minimal config must not gain the doctor automatically");
+  assert.ok(!selected.includes("extensions/toolkit.ts"), "the example stays minimal without the help extension");
 });
 
 test("package resources have no duplicate commands or prompt template names", async () => {

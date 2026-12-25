@@ -120,21 +120,21 @@
 - Modify: `tests/package-selection.test.mjs`
 - Create: `tests/toolkit.test.mjs`
 
-- [ ] Зарегистрировать `/toolkit` и `/help` в существующем расширении `extensions/toolkit.ts` через один общий обработчик с понятными английскими описаниями для автодополнения Pi.
-- [ ] Сохранить существующий `/pi-toolkit-doctor` и его поведение без изменений.
-- [ ] Добавить справку и её алиас в каталог и проверки полноты регистраций.
-- [ ] Обрабатывать аргументы команды как начальный поисковый запрос: `/toolkit git`, `/help review`, `/toolkit rewind`, `/help /ship`.
-- [ ] При каждом открытии получать актуальный список ресурсов через `pi.getCommands()` и передавать отфильтрованный каталог в палитру. Не кэшировать список между сессиями и перезагрузками.
-- [ ] Для точного совпадения сразу выделять найденную команду и показывать её подробности, сохраняя возможность изменить запрос.
-- [ ] После выбора через `Enter` закрывать палитру и подставлять фактическое имя команды со слешем в редактор через `ctx.ui.setEditorText()`. Для команд с аргументами оставлять удобное место для дальнейшего ввода.
-- [ ] Не вставлять фиктивные аргументы, идентификаторы задач, флаги с побочными эффектами или полный демонстрационный пример вместо имени команды.
-- [ ] Не отправлять сообщение, не вызывать обработчик выбранной команды и не запускать модель. Проверять содержимое редактора через `ctx.ui.getEditorText()`, чтобы не затереть существующий черновик без явного согласия пользователя.
-- [ ] При отмене сохранять исходное состояние редактора.
-- [ ] Использовать `ctx.mode` и `ctx.hasUI` для определения доступности TUI. В RPC, print и JSON режимах не открывать неподдерживаемый интерактивный компонент; предоставлять краткий текстовый результат через доступный канал уведомлений, а при его отсутствии корректно завершаться без зависания.
-- [ ] Оставить разрешение конфликтов имён стандартному механизму Pi. Не перехватывать `/help` других расширений и не изменять пользовательские настройки.
-- [ ] Использовать существующий механизм `recordCommandUsage` для учёта открытия справки без сохранения поискового запроса и содержимого редактора.
-- [ ] Проверить тестами регистрацию обеих команд, общий обработчик, начальный поиск, подстановку без исполнения, отмену, защиту черновика, отсутствие TUI и независимую загрузку расширений.
-- [ ] Убедиться, что существующий пример минимальной конфигурации не получает новых команд автоматически.
+- [x] Зарегистрировать `/toolkit` и `/help` в существующем расширении `extensions/toolkit.ts` через один общий обработчик с понятными английскими описаниями для автодополнения Pi.
+- [x] Сохранить существующий `/pi-toolkit-doctor` и его поведение без изменений.
+- [x] Добавить справку и её алиас в каталог и проверки полноты регистраций.
+- [x] Обрабатывать аргументы команды как начальный поисковый запрос: `/toolkit git`, `/help review`, `/toolkit rewind`, `/help /ship`.
+- [x] При каждом открытии получать актуальный список ресурсов через `pi.getCommands()` и передавать отфильтрованный каталог в палитру. Не кэшировать список между сессиями и перезагрузками.
+- [x] Для точного совпадения сразу выделять найденную команду и показывать её подробности, сохраняя возможность изменить запрос.
+- [x] После выбора через `Enter` закрывать палитру и подставлять фактическое имя команды со слешем в редактор через `ctx.ui.setEditorText()`. Для команд с аргументами оставлять удобное место для дальнейшего ввода.
+- [x] Не вставлять фиктивные аргументы, идентификаторы задач, флаги с побочными эффектами или полный демонстрационный пример вместо имени команды.
+- [x] Не отправлять сообщение, не вызывать обработчик выбранной команды и не запускать модель. Проверять содержимое редактора через `ctx.ui.getEditorText()`, чтобы не затереть существующий черновик без явного согласия пользователя.
+- [x] При отмене сохранять исходное состояние редактора.
+- [x] Использовать `ctx.mode` и `ctx.hasUI` для определения доступности TUI. В RPC, print и JSON режимах не открывать неподдерживаемый интерактивный компонент; предоставлять краткий текстовый результат через доступный канал уведомлений, а при его отсутствии корректно завершаться без зависания.
+- [x] Оставить разрешение конфликтов имён стандартному механизму Pi. Не перехватывать `/help` других расширений и не изменять пользовательские настройки.
+- [x] Использовать существующий механизм `recordCommandUsage` для учёта открытия справки без сохранения поискового запроса и содержимого редактора.
+- [x] Проверить тестами регистрацию обеих команд, общий обработчик, начальный поиск, подстановку без исполнения, отмену, защиту черновика, отсутствие TUI и независимую загрузку расширений.
+- [x] Убедиться, что существующий пример минимальной конфигурации не получает новых команд автоматически.
 
 ### Task 4: Перестроить README и подробную документацию
 
@@ -307,3 +307,13 @@ git diff --check
 - Added `tests/toolkit-palette.test.mjs` (12 tests) covering default ordering and grouping, arrow/page navigation with wrapping and highlight, live filtering on each keystroke, Enter selection, Esc cancellation, empty-result state (Enter selects nothing, typing still works), scrolling with the selection kept visible, width limits at 200/80/64/40/30 columns, initial-query preselection, example/notes display, single-fire callbacks, and the `showToolkitPalette` wiring with a fake `ctx.ui.custom`.
 - Validation: `node --test tests/toolkit-palette.test.mjs` (12 pass), `node --test tests/toolkit-catalog.test.mjs` (16 pass), `npm test` (265 pass, 0 fail; confirms the new `extensions/lib/` module is not picked up as an extension entry point), `git diff --check` clean. No project formatter or typecheck command exists.
 - Limitation: the manual Pi checks (interactive TUI session, Orca terminal, light/dark themes, real `/reload` flow) require an interactive Pi session and could not run in this worker; they are covered by the plan's manual checklist for a human session and remain unverified here.
+
+### Task 3
+
+- Registered `/toolkit` and `/help` in `extensions/toolkit.ts` through one shared handler (`openToolkitHelp`), keeping `/pi-toolkit-doctor` byte-identical. The handler records `recordCommandUsage(ctx, "toolkit")` first, rebuilds the catalog from `pi.getCommands()` on every opening, guards the palette with `ctx.mode === "tui" && ctx.hasUI`, and outside TUI reports a compact command list via `ctx.ui.notify` (or exits silently when no channel exists).
+- On selection the handler inserts only `/<actual invocation name>` plus one trailing space when the entry syntax documents arguments; an existing editor draft is replaced only after `ctx.ui.confirm("pi-toolkit", "Replace the current draft with …?")` returns true. Esc/cancel never touches the editor; nothing is sent to the model and no command handler is invoked.
+- Added a `toolkit` catalog card (category `Tools & Diagnostics`) with the `help` alias, so searching `help` or `/help` finds the card without duplicating it; updated `tests/toolkit-catalog.test.mjs`, the `tests/package-load.test.mjs` expected-command list, and `tests/package-selection.test.mjs` (catalog completeness now also asserts the minimal-config example does not gain `/toolkit`, `/help`, or the doctor).
+- Added `tests/toolkit.test.mjs` (11 tests): shared registration with English descriptions, per-opening `pi.getCommands()` with foreign-resource filtering, initial-query preselection (`rewind`, `/ship`), insertion without execution (`/rewind ` vs `/commit`), conflict-suffix name insertion (`/btw:2 `), Esc draft preservation, consent-gated draft replacement, print/rpc/json fallbacks with and without a notification channel, empty-catalog warning, and a usage-event check proving the query and editor draft are never stored. The file loads `extensions/toolkit.ts` standalone, covering independent extension loading.
+- Name conflicts are left entirely to Pi: both commands are plain `registerCommand` calls, and the catalog's existing conflict-suffix handling keeps cards callable under whatever invocation name Pi assigns.
+- Validation: `node --test tests/toolkit.test.mjs tests/package-load.test.mjs tests/package-selection.test.mjs` (28 pass), `node --test tests/toolkit-catalog.test.mjs tests/toolkit-palette.test.mjs` (29 pass), `npm test` (277 pass, 0 fail), `git diff --check` clean, and `npm pack --dry-run` confirms `extensions/lib/toolkit-catalog.ts`, `extensions/lib/toolkit-palette.ts`, and `extensions/toolkit.ts` ship in the package (the three public docs belong to Task 4). No project formatter exists.
+- Limitation: interactive Pi scenarios (real TUI session, Orca terminal, themes, `/reload`, third-party `/help` conflict resolution) still require a human manual session per the plan's checklist and remain unverified in this worker.

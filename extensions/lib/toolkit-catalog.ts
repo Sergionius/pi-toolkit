@@ -360,6 +360,17 @@ export const toolkitCatalog: readonly ToolkitCatalogEntry[] = [
 
   // Tools & Diagnostics
   {
+    name: "toolkit",
+    resource: "extension",
+    category: "Tools & Diagnostics",
+    description: "Browse and search every available pi-toolkit command",
+    syntax: "/toolkit [query]",
+    examples: ["/toolkit git", "/toolkit rewind"],
+    synonyms: ["help", "search", "find command", "commands", "palette", "how to", "getting started"],
+    aliases: ["help"],
+    notes: "Same as /help. Selecting a command only inserts it into the editor; it is never executed automatically.",
+  },
+  {
     name: "pi-toolkit-doctor",
     resource: "extension",
     category: "Tools & Diagnostics",

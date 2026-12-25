@@ -110,6 +110,21 @@ test("catalog covers every registered command, prompt, and skill of the package"
   assert.equal(toolkitCatalog.filter((entry) => entry.resource === "skill").length, skills.length);
 });
 
+test("the /toolkit help command and its /help alias resolve to one searchable card", () => {
+  const catalog = buildAvailableCatalog([
+    command("toolkit"),
+    command("help"),
+    command("help", "extension", "npm:some-other-package"),
+  ]);
+  const cards = catalog.filter((card) => card.entry.name === "toolkit");
+  assert.equal(cards.length, 1, "help must not duplicate the toolkit card");
+  assert.equal(cards[0].name, "toolkit");
+  assert.deepEqual([...cards[0].aliases], ["help"]);
+  assert.ok(!catalog.some((card) => card.name === "help"), "the foreign /help must not appear");
+  assert.deepEqual(searchCatalog(catalog, "help").map((card) => card.entry.name), ["toolkit"]);
+  assert.deepEqual(searchCatalog(catalog, "/help").map((card) => card.entry.name), ["toolkit"]);
+});
+
 test("isToolkitSource accepts npm, Git, and local directory installs of this package", () => {
   assert.equal(isToolkitSource("npm:@sergionius/pi-toolkit"), true);
   assert.equal(isToolkitSource("git:github.com/Sergionius/pi-toolkit"), true);
