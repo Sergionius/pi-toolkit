@@ -102,6 +102,25 @@ test("package resources have no duplicate commands or prompt template names", as
   assert.equal(new Set(commands).size, commands.length, "entry points must not register duplicate commands");
 });
 
+test("toolkit help catalog knows exactly the commands the package registers", async () => {
+  const { toolkitCatalog } = await jiti.import(join(root, "extensions/lib/toolkit-catalog.ts"));
+  const known = new Set();
+  for (const entry of toolkitCatalog) {
+    known.add(entry.name);
+    for (const alias of entry.aliases ?? []) known.add(alias);
+  }
+  const { commands, tools } = await registrations(await entryPoints());
+  for (const registered of commands) {
+    assert.ok(known.has(registered), `registered command missing from the help catalog: ${registered}`);
+  }
+  const extensionEntries = toolkitCatalog.filter((entry) => entry.resource === "extension");
+  const catalogCommands = [...new Set(extensionEntries.flatMap((entry) => [entry.name, ...(entry.aliases ?? [])]))].sort();
+  assert.deepEqual(catalogCommands, commands.sort(), "catalog must not invent command registrations");
+  for (const tool of tools) {
+    assert.ok(!known.has(tool), `internal tool must not be listed as a command: ${tool}`);
+  }
+});
+
 test("public README stays English-only and documents only real entry points", async () => {
   const readme = await readFile(join(root, "README.md"), "utf8");
   assert.doesNotMatch(readme, /[А-Яа-яЁё]/);
