@@ -45,18 +45,31 @@ test("discuss exchanges arguments after independent research without editing fil
   assert.doesNotMatch(text, /Pi реализует → Claude проверяет/);
 });
 
-test("README documents each prompt separately and mentions no removed capability", async () => {
-  const readme = await readFile(resolve(root, "README.md"), "utf8");
+test("the command reference documents each prompt separately and mentions no removed capability", async () => {
+  const commandsDoc = await readFile(resolve(root, "docs/commands.md"), "utf8");
+  const ralphexDoc = await readFile(resolve(root, "docs/ralphex.md"), "utf8");
   for (const section of ["Everyday work", "Code quality", "Context and interface", "Delivery", "Analytics and recovery"]) {
-    assert.ok(readme.includes(`### ${section}`), `README must keep the ${section} capability group`);
+    assert.ok(commandsDoc.includes(`## ${section}`), `docs/commands.md must keep the ${section} capability group`);
   }
-  for (const command of ["/commit", "/later", "/fleet", "/ralphex-plan", "/duo", "/discuss"]) {
-    assert.ok(readme.includes(command), `README must preserve ${command}`);
+  for (const command of ["/commit", "/later", "/fleet", "/duo", "/discuss"]) {
+    assert.ok(commandsDoc.includes(command), `docs/commands.md must preserve ${command}`);
   }
+  assert.ok(ralphexDoc.includes("/ralphex-plan"), "docs/ralphex.md must preserve /ralphex-plan");
   for (const name of ["duo", "discuss"]) {
-    assert.ok(readme.includes(`### \`/${name}\``));
-    assert.match(readme, new RegExp(`/${name} (?:fix|investigate)`));
+    assert.ok(commandsDoc.includes(`### \`/${name}\``));
+    assert.match(commandsDoc, new RegExp(`/${name} (?:fix|investigate)`));
   }
+  for (const doc of [commandsDoc, ralphexDoc]) {
+    assert.doesNotMatch(doc, /\/duo (?:parallel|discuss) /);
+    assert.doesNotMatch(
+      doc,
+      /`\/auto`|`\/parallel`|`\/fleet-work`|\/auto fix|\/parallel investigate|\/fleet-work/,
+    );
+    assert.doesNotMatch(doc, /`\/plan`|`\/plan-exit`|`\/implement-plan`|request_user_input|ask-claude|plan-state|plan-shell/);
+  }
+  const readme = await readFile(resolve(root, "README.md"), "utf8");
+  assert.ok(readme.includes("/duo"), "README must advertise /duo");
+  assert.ok(readme.includes("/discuss"), "README must advertise /discuss");
   assert.doesNotMatch(readme, /\/duo (?:parallel|discuss) /);
   assert.doesNotMatch(
     readme,

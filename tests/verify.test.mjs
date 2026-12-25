@@ -63,8 +63,8 @@ test("verify resources are included by the package manifest and documented", asy
   assert.equal(existsSync(join(root, "prompts/verify.md")), true);
   assert.equal(existsSync(join(root, "skills/verify/SKILL.md")), true);
 
-  const readme = await read("README.md");
-  assert.match(readme, /`\/verify \[scenario\]`/);
-  assert.match(readme, /`verify` skill/);
-  assert.match(readme, /`PASS`, `FAIL`, `BLOCKED`, or `NOT RUN`/);
+  const commandsDoc = await read("docs/commands.md");
+  assert.match(commandsDoc, /`\/verify \[scenario\]`/);
+  assert.match(commandsDoc, /`verify` skill/);
+  assert.match(commandsDoc, /`PASS`, `FAIL`, `BLOCKED`, or `NOT RUN`/);
 });

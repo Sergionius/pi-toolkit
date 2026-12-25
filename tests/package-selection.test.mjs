@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { join, posix, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
@@ -10,6 +11,13 @@ const jiti = createJiti(import.meta.url);
 const manifest = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
 const example = JSON.parse(await readFile(join(root, "config/package-selection.example.json"), "utf8"));
 const packageConfig = example.packages[0];
+
+const PUBLIC_DOCS = ["README.md", "docs/commands.md", "docs/ralphex.md", "docs/configuration.md"];
+const REPO_BLOB = "https://github.com/Sergionius/pi-toolkit/blob/main/";
+
+async function publicDoc(name) {
+  return readFile(join(root, name), "utf8");
+}
 
 async function entryPoints() {
   const topLevel = (await readdir(join(root, "extensions"))).filter((name) => name.endsWith(".ts"))
@@ -47,9 +55,9 @@ test("selection example names real entry points exposed by the package manifest"
   assert.equal(packageConfig.source, "git:github.com/Sergionius/pi-toolkit");
   assert.deepEqual(packageConfig.skills, []);
   assert.deepEqual(packageConfig.prompts, []);
-  const readme = await readFile(join(root, "README.md"), "utf8");
-  assert.match(readme, /optional CDT/i);
-  assert.match(readme, /missing optional UI, CDT, Orca/i);
+  const commandsDoc = await publicDoc("docs/commands.md");
+  assert.match(commandsDoc, /optional CDT/i);
+  assert.match(commandsDoc, /missing optional UI, CDT, Orca/i);
   const selected = packageConfig.extensions.map((path) => {
     assert.match(path, /^\+extensions\/[\w/-]+\.ts$/);
     return path.slice(1);
@@ -91,6 +99,10 @@ test("base selection registers only the base commands and backlog tool", async (
   const { commands, tools } = await registrations(selected);
   assert.deepEqual(commands.sort(), ["commit", "later"]);
   assert.deepEqual(tools, ["backlog_choice"]);
+  assert.ok(!commands.includes("toolkit"), "the minimal config must not gain /toolkit automatically");
+  assert.ok(!commands.includes("help"), "the minimal config must not gain /help automatically");
+  assert.ok(!commands.includes("pi-toolkit-doctor"), "the minimal config must not gain the doctor automatically");
+  assert.ok(!selected.includes("extensions/toolkit.ts"), "the example stays minimal without the help extension");
 });
 
 test("package resources have no duplicate commands or prompt template names", async () => {
@@ -102,14 +114,84 @@ test("package resources have no duplicate commands or prompt template names", as
   assert.equal(new Set(commands).size, commands.length, "entry points must not register duplicate commands");
 });
 
-test("public README stays English-only and documents only real entry points", async () => {
-  const readme = await readFile(join(root, "README.md"), "utf8");
-  assert.doesNotMatch(readme, /[А-Яа-яЁё]/);
+test("toolkit help catalog knows exactly the commands the package registers", async () => {
+  const { toolkitCatalog } = await jiti.import(join(root, "extensions/lib/toolkit-catalog.ts"));
+  const known = new Set();
+  for (const entry of toolkitCatalog) {
+    known.add(entry.name);
+    for (const alias of entry.aliases ?? []) known.add(alias);
+  }
+  const { commands, tools } = await registrations(await entryPoints());
+  for (const registered of commands) {
+    assert.ok(known.has(registered), `registered command missing from the help catalog: ${registered}`);
+  }
+  const extensionEntries = toolkitCatalog.filter((entry) => entry.resource === "extension");
+  const catalogCommands = [...new Set(extensionEntries.flatMap((entry) => [entry.name, ...(entry.aliases ?? [])]))].sort();
+  assert.deepEqual(catalogCommands, commands.sort(), "catalog must not invent command registrations");
+  for (const tool of tools) {
+    assert.ok(!known.has(tool), `internal tool must not be listed as a command: ${tool}`);
+  }
+});
+
+test("public documentation stays English-only and advertises /toolkit and /help", async () => {
+  for (const doc of PUBLIC_DOCS) {
+    assert.doesNotMatch(await publicDoc(doc), /[А-Яа-яЁё]/, `${doc} must stay English-only`);
+  }
+  const readme = await publicDoc("README.md");
+  assert.ok(readme.includes("/toolkit"), "README must advertise /toolkit");
+  assert.ok(readme.includes("/help"), "README must advertise /help");
+});
+
+test("public documentation links only to files that exist in the repository", async () => {
+  for (const doc of PUBLIC_DOCS) {
+    const text = await publicDoc(doc);
+    for (const [, target] of text.matchAll(/\]\(([^)\s]+)\)/g)) {
+      let path;
+      if (target.startsWith(REPO_BLOB)) path = target.slice(REPO_BLOB.length).split("#")[0];
+      else if (/^(https?:|#|mailto:)/.test(target)) continue;
+      else path = posix.join(posix.dirname(doc), target.split("#")[0]);
+      if (!path) continue;
+      assert.ok(existsSync(join(root, path)), `${doc} links to a missing file: ${target}`);
+    }
+  }
+});
+
+test("public documentation documents only real entry points", async () => {
   const all = await entryPoints();
-  const documented = [...readme.matchAll(/\+extensions\/[\w/-]+\.ts/g)].map((match) => match[0].slice(1));
-  assert.ok(documented.length > 0);
-  for (const path of new Set(documented)) {
-    assert.ok(all.includes(path), `README documents unknown extension path: ${path}`);
+  const documented = new Set();
+  for (const doc of PUBLIC_DOCS) {
+    for (const match of (await publicDoc(doc)).matchAll(/\+extensions\/[\w/-]+\.ts/g)) {
+      documented.add(match[0].slice(1));
+    }
+  }
+  assert.ok(documented.size > 0);
+  for (const path of documented) {
+    assert.ok(all.includes(path), `documentation documents unknown extension path: ${path}`);
+  }
+});
+
+test("the npm package ships exactly the three public docs and no internal plans", () => {
+  const docsFiles = manifest.files.filter((entry) => entry.startsWith("docs/"));
+  assert.deepEqual(docsFiles, ["docs/commands.md", "docs/ralphex.md", "docs/configuration.md"]);
+  assert.ok(!manifest.files.some((entry) => entry.includes("plans")), "internal plans must not ship");
+});
+
+test("the command reference stays consistent with the actual help catalog", async () => {
+  const { toolkitCatalog } = await jiti.import(join(root, "extensions/lib/toolkit-catalog.ts"));
+  // Table cells escape pipes in Markdown; the reference must still quote each catalog syntax.
+  const reference = ((await publicDoc("docs/commands.md")) + "\n" + (await publicDoc("docs/ralphex.md"))).replaceAll("\\|", "|");
+  const names = new Set();
+  for (const entry of toolkitCatalog) {
+    names.add(entry.name);
+    for (const alias of entry.aliases ?? []) names.add(alias);
+    assert.ok(reference.includes(entry.syntax), `documentation must document the ${entry.name} syntax: ${entry.syntax}`);
+  }
+  // Pi built-ins mentioned as context are not part of this catalog; numeric suffixes
+  // like /btw:2 are real conflict-resolved names of catalog commands.
+  const piBuiltins = new Set(["reload", "compact"]);
+  for (const match of reference.matchAll(/`\/([\w:-]+)/g)) {
+    const name = match[1].replace(/:\d+$/, "");
+    assert.ok(names.has(name) || piBuiltins.has(name), `documentation mentions unsupported command /${match[1]}`);
   }
 });
 
