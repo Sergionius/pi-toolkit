@@ -248,7 +248,7 @@ export default function (pi: ExtensionAPI) {
         const payload = (await ui.editor?.("What should run?", ""))?.trim() ?? (await ui.input("What should run?"))?.trim();
         if (!when || !payload) continue;
         const plan = parseLaterArgs(`${when} ${payload}`);
-        if (plan.action === "schedule") scheduleTask(plan, ui); else ui.notify(plan.reason ?? "Invalid schedule.", "warning");
+        if (plan.action === "schedule") scheduleTask(plan, ui); else ui.notify(plan.action === "error" || plan.action === "usage" ? plan.reason ?? "Invalid schedule." : "Invalid schedule.", "warning");
         continue;
       }
       const id = Number(/^#(\d+)/.exec(choice)?.[1]);
@@ -271,7 +271,7 @@ export default function (pi: ExtensionAPI) {
         const when = (await ui.input("When?", "30m or HH:MM"))?.trim();
         if (!when) continue;
         const plan = parseLaterArgs(`${when} ${task.payload}`);
-        if (plan.action === "schedule") scheduler.update(id, plan.delayMs, task.payload); else ui.notify(plan.reason ?? "Invalid schedule.", "warning");
+        if (plan.action === "schedule") scheduler.update(id, plan.delayMs, task.payload); else ui.notify(plan.action === "error" || plan.action === "usage" ? plan.reason ?? "Invalid schedule." : "Invalid schedule.", "warning");
       }
       updateStatus();
     }

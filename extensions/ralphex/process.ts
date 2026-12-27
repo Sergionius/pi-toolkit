@@ -85,9 +85,34 @@ function piInvocation(args: string[]): { command: string; args: string[] } {
   return { command: "pi", args };
 }
 
-function messageText(message: any): string {
-  if (message?.role !== "assistant" || !Array.isArray(message.content)) return "";
-  return message.content.map((part: any) => part?.type === "text" ? String(part.text ?? "") : "").filter(Boolean).join("\n");
+type WorkerMessage = {
+  role?: string;
+  content?: Array<{ type?: string; text?: unknown }>;
+  errorMessage?: string;
+  stopReason?: string;
+};
+type WorkerInput = { command?: unknown; path?: unknown; file_path?: unknown };
+type WorkerPart = { type?: string; id?: unknown; messageID?: unknown; text?: unknown; tool?: unknown; state?: { status?: string; input?: WorkerInput; output?: unknown; error?: unknown } };
+type WorkerEvent = {
+  type?: string;
+  message?: WorkerMessage | string;
+  messages?: WorkerMessage[];
+  assistantMessageEvent?: { type?: string; error?: { errorMessage?: string }; reason?: string };
+  success?: boolean;
+  finalError?: string;
+  errorMessage?: string;
+  aborted?: boolean;
+  error?: { message?: unknown; type?: unknown };
+  toolCallId?: string;
+  toolName?: string;
+  args?: WorkerInput;
+  input?: WorkerInput;
+  part?: WorkerPart;
+};
+
+function messageText(message: WorkerMessage): string {
+  if (message.role !== "assistant" || !message.content) return "";
+  return message.content.map((part) => part.type === "text" ? String(part.text ?? "") : "").filter(Boolean).join("\n");
 }
 
 /** Shared spawn, watchdog, process-tree and private-log machinery for JSON-event workers. */
@@ -95,7 +120,7 @@ async function runEventWorker(options: {
   cwd: string;
   invocation: { command: string; args: string[] };
   model?: string;
-  onEvent: (event: any, activeTools: Map<string, number>) => void;
+  onEvent: (event: WorkerEvent, activeTools: Map<string, number>) => void;
   finalState: () => { assistantText: string; workerError?: string };
   idleTimeoutMs?: number;
   toolTimeoutMs?: number;
@@ -190,9 +215,9 @@ export async function runPiWorker(options: WorkerOptions): Promise<ProcessResult
 
   let assistantText = "";
   let workerError: string | undefined;
-  const acceptMessage = (message: any) => {
+  const acceptMessage = (message: WorkerMessage) => {
     if (message?.role !== "assistant") return;
-    workerError = message.errorMessage || (["error", "aborted"].includes(message.stopReason) ? `assistant stopReason=${message.stopReason}` : undefined);
+    workerError = message.errorMessage || (message.stopReason && ["error", "aborted"].includes(message.stopReason) ? `assistant stopReason=${message.stopReason}` : undefined);
     assistantText = messageText(message);
     if (assistantText) options.onText?.(assistantText);
   };
@@ -204,9 +229,9 @@ export async function runPiWorker(options: WorkerOptions): Promise<ProcessResult
     toolTimeoutMs: options.toolTimeoutMs,
     killGraceMs: options.killGraceMs,
     onEvent: (event, activeTools) => {
-      if (event.type === "message_end") acceptMessage(event.message);
+      if (event.type === "message_end" && event.message && typeof event.message !== "string") acceptMessage(event.message);
       if (event.type === "agent_end") {
-        const last = event.messages?.filter((message: any) => message.role === "assistant").at(-1);
+        const last = event.messages?.filter((message) => message.role === "assistant").at(-1);
         if (last) acceptMessage(last);
       }
       if (event.type === "message_update" && event.assistantMessageEvent?.type === "error") {
@@ -262,11 +287,10 @@ export async function runOpenCodeWorker(options: WorkerOptions): Promise<Process
         return;
       }
       if (event.type === "error") {
-        const message = typeof event.error?.message === "string" && event.error.message.trim()
-          ? event.error.message.trim()
-          : typeof event.error?.type === "string" && event.error.type.trim()
-            ? event.error.type.trim()
-            : typeof event.message === "string" && event.message.trim() ? event.message.trim() : "";
+        const errorMessage = event.error && typeof event.error.message === "string" ? event.error.message : undefined;
+        const errorType = event.error && typeof event.error.type === "string" ? event.error.type : undefined;
+        const eventMessage = typeof event.message === "string" ? event.message : undefined;
+        const message = errorMessage?.trim() || errorType?.trim() || eventMessage?.trim() || "";
         workerError = message || "opencode reported an error event";
         return;
       }
@@ -332,13 +356,13 @@ export async function runCommand(options: {
       tree.stop();
     }, options.timeoutMs) : undefined;
 
-    child.stdout.on("data", (chunk) => { stdout += chunk.toString(); });
-    child.stderr.on("data", (chunk) => { stderr += chunk.toString(); });
+    child.stdout?.on("data", (chunk) => { stdout += chunk.toString(); });
+    child.stderr?.on("data", (chunk) => { stderr += chunk.toString(); });
     child.on("error", (error) => { stderr += `${error.message}\n`; finish(1); });
     child.on("close", (code) => finish(code ?? 1));
     if (options.stdin !== undefined) {
-      child.stdin.on("error", (error) => { stderr += `${error.message}\n`; });
-      child.stdin.end(options.stdin);
+      child.stdin?.on("error", (error) => { stderr += `${error.message}\n`; });
+      child.stdin?.end(options.stdin);
     }
   });
 }

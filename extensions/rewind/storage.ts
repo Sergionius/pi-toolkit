@@ -76,8 +76,8 @@ export async function captureFileSnapshot(worktreeRoot: string, filePath: string
   if (isSecretPath(path)) return { path, exists: false, kind: "missing", supported: false, reason: "excluded sensitive path" };
   const absolute = resolve(worktreeRoot, path);
   let info;
-  try { info = await lstat(absolute, { bigint: false }); } catch (error: any) {
-    if (error?.code === "ENOENT") return { path, exists: false, kind: "missing", supported: true };
+  try { info = await lstat(absolute, { bigint: false }); } catch (error: unknown) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return { path, exists: false, kind: "missing", supported: true };
     return { path, exists: false, kind: "missing", supported: false, reason: "could not inspect file" };
   }
   const mode = info.mode & 0o777;

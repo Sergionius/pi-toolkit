@@ -115,7 +115,7 @@ async function writeAtomic(path: string, content: Buffer, mode: number): Promise
 async function applyFile(worktreeRoot: string, file: RestoreFile, content?: Buffer): Promise<void> {
   if (!file.target) throw new Error(`${file.path}: missing target snapshot`);
   const absolute = resolve(worktreeRoot, safeRelativePath(worktreeRoot, file.path));
-  const current = await lstat(absolute).catch((error: any) => error?.code === "ENOENT" ? null : Promise.reject(error));
+  const current = await lstat(absolute).catch((error: unknown) => error instanceof Error && "code" in error && error.code === "ENOENT" ? null : Promise.reject(error));
   if (current?.isSymbolicLink() || current && !current.isFile()) throw new Error(`${file.path}: path was replaced by an unsupported file type`);
   if (!file.target.exists) { if (current) await rm(absolute); return; }
   if (file.target.kind !== "file" || !file.target.blob) throw new Error(`${file.path}: target is unsupported`);

@@ -1520,7 +1520,7 @@ export default function (pi: ExtensionAPI) {
       pi,
       ctx,
       "Ralphex auto",
-      (startedAt) => runRalphexAuto(pi, ctx, args, startedAt),
+      async (startedAt) => { await runRalphexAuto(pi, ctx, args, startedAt); },
       true,
     ),
   });
@@ -1536,7 +1536,7 @@ export default function (pi: ExtensionAPI) {
       pi,
       ctx,
       "Ralphex exec",
-      (startedAt) => executePlan(pi, ctx, args, { startedAt }),
+      async (startedAt) => { await executePlan(pi, ctx, args, { startedAt }); },
       true,
     ),
   });
@@ -1556,7 +1556,6 @@ export {
   commitAndPushReleaseChanges,
   commitCompletedPlanMove,
   ensureExecPreflight,
-  ensureOpenCodeAvailable,
   executePlan,
   executionBranchName,
   formatTaskProgress,
@@ -1577,5 +1576,4 @@ export {
   saveGeneratedPlan,
   autonomousPlanReport,
   validateGeneratedPlan,
-  workerKind,
 };

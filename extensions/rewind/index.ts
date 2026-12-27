@@ -1,4 +1,4 @@
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { recordCommandUsage } from "../lib/usage-events.ts";
 import { clearCheckpoints, listCheckpoints, storageFor } from "./checkpoints.ts";
 import { buildRestorePlan, restorePlan } from "./restore.ts";
@@ -21,7 +21,7 @@ function unavailable(ctx: ExtensionContext, compacting: boolean): string | undef
   return undefined;
 }
 
-async function navigateToTask(ctx: any, task: RewindTask): Promise<{ cancelled: boolean; previousLeaf: string | null }> {
+async function navigateToTask(ctx: ExtensionCommandContext, task: RewindTask): Promise<{ cancelled: boolean; previousLeaf: string | null }> {
   const target = dialogTarget(task);
   if (!target) throw new Error("The selected task has no earlier conversation state available");
   const previousLeaf = ctx.sessionManager.getLeafId();
@@ -47,7 +47,7 @@ export default function (pi: ExtensionAPI) {
     return tracker;
   };
 
-  const showMenu = async (ctx: any, checkpoints: Awaited<ReturnType<typeof listCheckpoints>>): Promise<{ task?: RewindTask; action?: RewindAction }> => {
+  const showMenu = async (ctx: ExtensionCommandContext, checkpoints: Awaited<ReturnType<typeof listCheckpoints>>): Promise<{ task?: RewindTask; action?: RewindAction }> => {
     const tasks = taskRows(ctx.sessionManager.getBranch(), checkpoints);
     if (!tasks.length) { ctx.ui.notify("No user tasks are available on the active branch.", "info"); return {}; }
     if (!ctx.ui.select) { ctx.ui.notify(tasks.map(formatTask).join("\n"), "info"); return {}; }
@@ -58,14 +58,14 @@ export default function (pi: ExtensionAPI) {
     return { task, action: actionLabel ? parseAction(actionLabel) : "cancel" };
   };
 
-  const previewTask = async (ctx: any, task: RewindTask, checkpoints: Awaited<ReturnType<typeof listCheckpoints>>) => {
+  const previewTask = async (ctx: ExtensionCommandContext, task: RewindTask, checkpoints: Awaited<ReturnType<typeof listCheckpoints>>) => {
     if (!task.checkpoint) { ctx.ui.notify("This task has no file checkpoint; only dialog navigation is available.", "info"); return undefined; }
     const preview = await previewRestore({ cwd: ctx.cwd, sessionManager: ctx.sessionManager }, task.checkpoint, checkpoints);
     ctx.ui.notify(formatPreview(preview), preview.complete ? "info" : "warning");
     return preview;
   };
 
-  const restoreFiles = async (ctx: any, task: RewindTask, checkpoints: Awaited<ReturnType<typeof listCheckpoints>>) => {
+  const restoreFiles = async (ctx: ExtensionCommandContext, task: RewindTask, checkpoints: Awaited<ReturnType<typeof listCheckpoints>>) => {
     if (!task.checkpoint) throw new Error("This task has no file checkpoint");
     const preview = await previewRestore({ cwd: ctx.cwd, sessionManager: ctx.sessionManager }, task.checkpoint, checkpoints);
     if (!preview.complete) throw new Error(formatPreview(preview));
@@ -152,9 +152,17 @@ export default function (pi: ExtensionAPI) {
       const [command, id] = action.split(/\s+/, 2);
       const point = current.current;
       if (command === "preview" || command === "restore" || command === "undo") {
-        const selected = command === "undo"
-          ? checkpoints.findLast(candidate => candidate.undoOf && candidate.sessionId === ctx.sessionManager.getSessionId() && (!id || candidate.id === id))
-          : id ? checkpoints.find(candidate => candidate.id === id) : point;
+        let undoCheckpoint: typeof checkpoints[number] | undefined;
+        if (command === "undo") {
+          for (let index = checkpoints.length - 1; index >= 0; index -= 1) {
+            const candidate = checkpoints[index];
+            if (candidate?.undoOf && candidate.sessionId === ctx.sessionManager.getSessionId() && (!id || candidate.id === id)) {
+              undoCheckpoint = candidate;
+              break;
+            }
+          }
+        }
+        const selected = command === "undo" ? undoCheckpoint : id ? checkpoints.find(candidate => candidate.id === id) : point;
         if (command === "undo" && !selected) { ctx.ui.notify("No matching undo checkpoint for this session.", "warning"); return; }
         if (!selected) { ctx.ui.notify("A checkpoint id is required (use /rewind list).", "warning"); return; }
         const preview = await previewRestore({ cwd: ctx.cwd, sessionManager: ctx.sessionManager }, selected, checkpoints);

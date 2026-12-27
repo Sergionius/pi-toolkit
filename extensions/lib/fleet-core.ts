@@ -67,13 +67,17 @@ export type LockState =
   | { kind: "orphaned" }
   | { kind: "missing" };
 
+function errorCode(error: unknown): string | undefined {
+  return typeof error === "object" && error !== null && "code" in error && typeof error.code === "string" ? error.code : undefined;
+}
+
 export function isPidAlive(pid: number): boolean {
   if (!Number.isFinite(pid) || pid <= 0) return false;
   try {
     process.kill(pid, 0);
     return true;
-  } catch (error: any) {
-    return error?.code === "EPERM"; // EPERM means the process exists but is not ours to signal
+  } catch (error: unknown) {
+    return errorCode(error) === "EPERM"; // EPERM means the process exists but is not ours to signal
   }
 }
 
@@ -241,8 +245,8 @@ export async function acquireLock(
       await handle.close();
     }
     return { ok: true };
-  } catch (error: any) {
-    if (error?.code !== "EEXIST") throw error;
+  } catch (error: unknown) {
+    if (errorCode(error) !== "EEXIST") throw error;
     const fresh = await readLockState(root, absPath, Date.now());
     if (fresh.kind === "held" && fresh.lock.ownerSessionId === identity.sessionId) return { ok: true };
     const who =
@@ -268,8 +272,8 @@ async function stealLock(
   let guardHandle;
   try {
     guardHandle = await open(guard, "wx", 0o600);
-  } catch (error: any) {
-    if (error?.code !== "EEXIST") throw error;
+  } catch (error: unknown) {
+    if (errorCode(error) !== "EEXIST") throw error;
     // A guard left behind means a stealer died mid-steal: recover it after the grace window,
     // otherwise it would block every future steal of this lock forever.
     const mtime = await stat(guard)
@@ -408,8 +412,8 @@ export async function reserveIdlePeer(root: string, me: FleetIdentity): Promise<
     let handle;
     try {
       handle = await open(reservation, "wx", 0o600);
-    } catch (error: any) {
-      if (error?.code !== "EEXIST") throw error;
+    } catch (error: unknown) {
+      if (errorCode(error) !== "EEXIST") throw error;
       const age = Date.now() - await stat(reservation).then((s) => s.mtimeMs, () => Date.now());
       if (age > 120_000) await unlink(reservation).catch(() => {});
       continue;

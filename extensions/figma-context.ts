@@ -16,12 +16,30 @@ const TOOL_NAME = "figma_get_screen_context";
 const FIGMA_API = "https://api.figma.com/v1";
 
 type Rgba = { r: number; g: number; b: number; a?: number };
-type FigmaNode = Record<string, any> & {
+type FigmaPaint = { visible?: boolean; type?: string; color?: Rgba };
+type FigmaEffect = { visible?: boolean; type?: string; color?: Rgba; offset?: { x?: number; y?: number }; radius?: number };
+type FigmaStyle = { fontFamily?: string; fontWeight?: number; fontSize?: number; lineHeightPx?: number; textAlignHorizontal?: string };
+type FigmaNode = Record<string, unknown> & {
 	id?: string;
 	name?: string;
 	type?: string;
 	children?: FigmaNode[];
 	absoluteBoundingBox?: { x: number; y: number; width: number; height: number };
+	layoutMode?: string;
+	itemSpacing?: number;
+	primaryAxisAlignItems?: string;
+	counterAxisAlignItems?: string;
+	paddingTop?: number;
+	paddingRight?: number;
+	paddingBottom?: number;
+	paddingLeft?: number;
+	fills?: FigmaPaint[];
+	strokes?: FigmaPaint[];
+	strokeWeight?: number;
+	cornerRadius?: number;
+	rectangleCornerRadii?: number[];
+	effects?: FigmaEffect[];
+	style?: FigmaStyle;
 };
 
 interface FigmaDetails {
@@ -91,16 +109,17 @@ export default function figmaContext(pi: ExtensionAPI) {
 			const cssPath = join(cacheDir, "screen.css");
 			const summaryPath = join(cacheDir, "summary.md");
 
-			onUpdate?.({ content: [{ type: "text", text: "Fetching Figma node…" }] });
-			const nodePayload =
-				reusable
-					? JSON.parse(await readFile(nodeJsonPath, "utf8"))
-					: await figmaJson(`${FIGMA_API}/files/${parsed.fileKey}/nodes?ids=${encodeURIComponent(parsed.nodeId)}`, token, signal);
-			const document = nodePayload?.nodes?.[parsed.nodeId]?.document as FigmaNode | undefined;
+			onUpdate?.({ content: [{ type: "text", text: "Fetching Figma node…" }], details: {} });
+			const nodePayload: unknown = reusable
+				? JSON.parse(await readFile(nodeJsonPath, "utf8"))
+				: await figmaJson(`${FIGMA_API}/files/${parsed.fileKey}/nodes?ids=${encodeURIComponent(parsed.nodeId)}`, token, signal);
+			const nodeRecord = asRecord(nodePayload);
+			const nodes = asRecord(nodeRecord?.nodes);
+			const document = asRecord(asRecord(nodes?.[parsed.nodeId])?.document) as FigmaNode | undefined;
 			if (!document) throw new Error(`Figma node not found: ${parsed.nodeId}`);
 			if (!reusable) await writeFile(nodeJsonPath, JSON.stringify(nodePayload, null, 2), { encoding: "utf8", mode: 0o600 });
 
-			onUpdate?.({ content: [{ type: "text", text: "Exporting screenshot…" }] });
+			onUpdate?.({ content: [{ type: "text", text: "Exporting screenshot…" }], details: {} });
 			let screenshotPath: string | undefined;
 			if (params.force || !existsSync(imagePath)) {
 				const imagePayload = await figmaJson(
@@ -108,8 +127,8 @@ export default function figmaContext(pi: ExtensionAPI) {
 					token,
 					signal,
 				);
-				const imageUrl = imagePayload?.images?.[parsed.nodeId];
-				if (!imageUrl) throw new Error("Figma did not return an image export URL");
+				const imageUrl = asRecord(asRecord(imagePayload)?.images)?.[parsed.nodeId];
+				if (typeof imageUrl !== "string" || !imageUrl) throw new Error("Figma did not return an image export URL");
 				if (imageUrl) {
 					const image = await fetch(imageUrl, { signal });
 					if (!image.ok) throw new Error(`Failed to download Figma image: ${image.status} ${image.statusText}`);
@@ -120,7 +139,7 @@ export default function figmaContext(pi: ExtensionAPI) {
 				screenshotPath = imagePath;
 			}
 
-			onUpdate?.({ content: [{ type: "text", text: "Generating CSS/layout summary…" }] });
+			onUpdate?.({ content: [{ type: "text", text: "Generating CSS/layout summary…" }], details: {} });
 			const css = generateCss(document);
 			const summary = generateSummary(document, {
 				fileKey: parsed.fileKey,
@@ -202,11 +221,15 @@ function parseFigmaUrl(input: string): { fileKey: string; nodeId: string } {
 
 function normalizeFormat(format?: string): "png" | "jpg" | "svg" | "pdf" {
 	const value = (format ?? "png").toLowerCase();
-	if (["png", "jpg", "svg", "pdf"].includes(value)) return value as any;
+	if (["png", "jpg", "svg", "pdf"].includes(value)) return value as "png" | "jpg" | "svg" | "pdf";
 	throw new Error(`Unsupported Figma image format: ${format}`);
 }
 
-async function figmaJson(url: string, token: string, signal?: AbortSignal) {
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+	return typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+}
+
+async function figmaJson(url: string, token: string, signal?: AbortSignal): Promise<unknown> {
 	const response = await fetch(url, { headers: { "X-Figma-Token": token }, signal });
 	if (!response.ok) {
 		const body = await response.text().catch(() => "");
@@ -328,7 +351,7 @@ function collectTokens(root: FigmaNode): Array<[string, string]> {
 	const fonts = new Map<string, string>();
 	visit(root, (node) => {
 		for (const paint of [...(node.fills ?? []), ...(node.strokes ?? [])]) {
-			if (paint?.visible === false || paint?.type !== "SOLID") continue;
+			if (paint?.visible === false || paint?.type !== "SOLID" || !paint.color) continue;
 			const value = rgba(paint.color);
 			colors.set(value, value);
 		}
@@ -360,13 +383,13 @@ function semanticClass(node: FigmaNode): string {
 	return translit.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "node";
 }
 
-function firstSolid(paints: any[] | undefined): Rgba | undefined {
+function firstSolid(paints: FigmaPaint[] | undefined): Rgba | undefined {
 	const paint = paints?.find((p) => p?.visible !== false && p?.type === "SOLID" && p?.color);
 	return paint?.color;
 }
 
 function hasImageFill(node: FigmaNode): boolean {
-	return (node.fills ?? []).some((p: any) => p?.visible !== false && p?.type === "IMAGE");
+	return (node.fills ?? []).some((p) => p.visible !== false && p.type === "IMAGE");
 }
 
 function rgba(c: Rgba): string {
@@ -382,9 +405,9 @@ function hex(n: number): string {
 	return n.toString(16).padStart(2, "0");
 }
 
-function shadowCss(effects: any[] | undefined): string | undefined {
+function shadowCss(effects: FigmaEffect[] | undefined): string | undefined {
 	const shadows = (effects ?? [])
-		.filter((e) => e?.visible !== false && ["DROP_SHADOW", "INNER_SHADOW"].includes(e?.type))
+		.filter((e) => e?.visible !== false && typeof e.type === "string" && ["DROP_SHADOW", "INNER_SHADOW"].includes(e.type))
 		.map((e) => {
 			const inset = e.type === "INNER_SHADOW" ? "inset " : "";
 			return `${inset}${px(e.offset?.x ?? 0)} ${px(e.offset?.y ?? 0)} ${px(e.radius ?? 0)} ${rgba(e.color ?? { r: 0, g: 0, b: 0, a: 0.2 })}`;

@@ -1,7 +1,8 @@
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { commitAllChanges } from "../commit";
 import { fleetRoot, listLocks } from "../lib/fleet-core";
-import { hasCdtConfig, discoverShipPipelines, cdtPreview, describeShipPipeline, runShipCdt, type ShipCdtRequest } from "./cdt";
+import { discoverShipPipelines, cdtPreview, describeShipPipeline, runShipCdt, type ShipCdtRequest } from "./cdt";
+import { hasCdtConfig } from "../lib/cdt-preflight";
 import { inspectRepository, makeDeliveryLink, selectRemote, snapshotKey, targetBranch, formatChanges, pushBranch, type RepositoryInfo } from "./git";
 import type { CdtPipelineAnalysis, CdtRunner } from "../lib/cdt-preflight";
 import { recordCommandUsage } from "../lib/usage-events.ts";
@@ -17,7 +18,10 @@ function commandExec(pi: ExtensionAPI) {
 }
 
 function cdtExec(pi: ExtensionAPI): CdtRunner {
-  return async ({ command, args, cwd, timeoutMs }) => pi.exec(command, args, { cwd, timeout: timeoutMs });
+  return async ({ command, args, cwd, timeoutMs }) => {
+    const result = await pi.exec(command, args, { cwd, timeout: timeoutMs });
+    return { ...result, code: result.code ?? 1, assistantText: result.stdout.trim() };
+  };
 }
 
 function parseShipArgs(raw: string): ShipChoice | "menu" | "invalid" {

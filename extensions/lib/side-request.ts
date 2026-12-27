@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { AssistantMessage, Model } from "@earendil-works/pi-ai";
+import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai";
 import { contextTextNotice, getSessionContextSnapshot, limitSessionContext, removeInvalidToolPairs } from "./session-context.ts";
 
 export type SideRequestContext = Pick<ExtensionContext, "model" | "modelRegistry" | "sessionManager" | "getSystemPrompt">;
@@ -28,7 +28,7 @@ function parseModelRef(value: string): { provider: string; id: string } {
   return { provider: value.slice(0, separator), id: value.slice(separator + 1) };
 }
 
-function resolveModel(ctx: SideRequestContext, requested?: string): Model<any> {
+function resolveModel(ctx: SideRequestContext, requested?: string): Model<Api> {
   if (requested) {
     const ref = parseModelRef(requested);
     const model = ctx.modelRegistry.find(ref.provider, ref.id);

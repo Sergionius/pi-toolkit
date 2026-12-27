@@ -48,7 +48,10 @@ export function aggregateInsights(data: CollectedData): InsightsSummary {
       const value = emptyBucket();
       value.count = 1;
       value.messages = role === "user" || role === "assistant" ? 1 : 0;
-      if (role === "toolResult") { value.toolCalls = 1; value.errors = (entry.message as { isError?: boolean }).isError ? 1 : 0; }
+      if (role === "toolResult" && entry.type === "message") {
+        value.toolCalls = 1;
+        value.errors = entry.message.role === "toolResult" && entry.message.isError ? 1 : 0;
+      }
       if (details.error) value.errors = 1;
       value.tokens = details.tokens; value.cost = details.cost;
       const keys = [dateKey(timestamp), project, details.model || "unknown", details.provider || "unknown"];

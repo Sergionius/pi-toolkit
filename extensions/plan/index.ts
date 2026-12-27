@@ -147,7 +147,7 @@ export async function saveRalphexDraft(
   return { path: await saveProposedPlan(cwd, normalized, date), created: true };
 }
 
-async function sendPrompt(pi: ExtensionAPI, ctx: ExtensionCommandContext | any, prompt: string) {
+async function sendPrompt(pi: ExtensionAPI, ctx: ExtensionCommandContext, prompt: string) {
   if (typeof ctx.waitForIdle === "function") await ctx.waitForIdle();
   if (typeof ctx.isIdle === "function" && !ctx.isIdle()) {
     pi.sendUserMessage(prompt, { deliverAs: "followUp" });
@@ -156,14 +156,17 @@ async function sendPrompt(pi: ExtensionAPI, ctx: ExtensionCommandContext | any, 
   pi.sendUserMessage(prompt);
 }
 
-function assistantTextFromAgentEnd(event: any) {
+function assistantTextFromAgentEnd(event: unknown): string | undefined {
+  if (typeof event !== "object" || event === null || !("messages" in event) || !Array.isArray(event.messages)) return undefined;
   return event.messages
-    ?.filter((message: any) => message.role === "assistant")
-    .map((message: any) =>
-      Array.isArray(message.content)
-        ? message.content.map((part: any) => (part?.type === "text" ? part.text : "")).join("\n")
-        : String(message.content ?? ""),
-    )
+    .filter((message): message is { role: string; content: unknown } => typeof message === "object" && message !== null && "role" in message && message.role === "assistant" && "content" in message)
+    .map((message) => {
+      if (!Array.isArray(message.content)) return String(message.content ?? "");
+      return message.content
+        .filter((part): part is { type: "text"; text: string } => typeof part === "object" && part !== null && "type" in part && part.type === "text" && "text" in part && typeof part.text === "string")
+        .map((part) => part.text)
+        .join("\n");
+    })
     .join("\n");
 }
 

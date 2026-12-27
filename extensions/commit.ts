@@ -121,7 +121,7 @@ export async function generateCommitMessage(diff: string): Promise<string> {
     prompt,
   ];
   const invocation = getPiInvocation(args);
-  const env = { ...process.env, PI_SKIP_VERSION_CHECK: "1" };
+  const env: NodeJS.ProcessEnv = { ...process.env, PI_SKIP_VERSION_CHECK: "1" };
   delete env.PI_SESSION_ID;
   delete env.PI_SESSION_FILE;
   delete env.PI_PROVIDER;

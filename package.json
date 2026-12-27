@@ -30,9 +30,11 @@
   },
   "type": "module",
   "scripts": {
-    "test": "node --import tsx --test tests/*.test.mjs tests/*.test.ts && bash tests/ralphex-claude.test.sh"
+    "test": "node --import tsx --test tests/*.test.mjs tests/*.test.ts && bash tests/ralphex-claude.test.sh",
+    "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
+    "@earendil-works/pi-ai": "^1.10.0",
     "@types/node": "^22.20.8",
     "jiti": "^2.6.1",
     "tsx": "^4.23.16",

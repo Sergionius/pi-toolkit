@@ -26,8 +26,8 @@ export type CdtReleaseResult = {
 
 export type Runner = CdtRunner;
 
-function artifactStrings(payload: any): string[] {
-  if (!Array.isArray(payload?.artifacts)) return [];
+function artifactStrings(payload: Record<string, unknown>): string[] {
+  if (!Array.isArray(payload.artifacts)) return [];
   return payload.artifacts.map((artifact: unknown) => {
     if (typeof artifact === "string") return artifact;
     if (artifact && typeof artifact === "object") {
@@ -77,7 +77,7 @@ export async function runCdtRelease(options: {
       log: typeof status.log === "string" ? status.log : undefined,
     };
     if (status.status === "success") return { status: "success", ...common };
-    if (status.wait_status === "timeout" || ["running", "queued"].includes(status.status)) {
+    if (status.wait_status === "timeout" || (typeof status.status === "string" && ["running", "queued"].includes(status.status))) {
       return { status: "running", ...common, reason: "release is still running after 90m" };
     }
     return { status: "failed", ...common, reason: String(status.error ?? status.failed_step ?? `CDT status: ${status.status ?? "unknown"}`) };
@@ -89,9 +89,13 @@ export async function runCdtRelease(options: {
   }
 }
 
-function parseJson(result: ProcessResult, label: string): any {
+function parseJson(result: ProcessResult, label: string): Record<string, unknown> {
   if (result.code !== 0) throw new Error(`${label} failed: ${result.stderr.trim() || result.stdout.trim()}`);
-  try { return JSON.parse(result.stdout); } catch (error) {
+  try {
+    const value: unknown = JSON.parse(result.stdout);
+    if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("expected a JSON object");
+    return value as Record<string, unknown>;
+  } catch (error) {
     throw new Error(`${label} returned invalid JSON: ${error instanceof Error ? error.message : String(error)}`);
   }
 }

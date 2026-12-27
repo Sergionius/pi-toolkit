@@ -1,4 +1,4 @@
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { runCommand } from "./ralphex/process";
 import { redactDiagnostic } from "./ralphex/diagnostics";
 import { randomUUID } from "node:crypto";
@@ -216,12 +216,12 @@ function formatUsage(usage: Usage) {
 }
 
 export default function (pi: ExtensionAPI) {
-  async function showStatus(ctx: any) {
+  async function showStatus(ctx: ExtensionCommandContext) {
     const usage = await fetchUsage();
     ctx.ui.notify(formatUsage(usage), "info");
   }
 
-  async function resetLimit(ctx: any, args?: string) {
+  async function resetLimit(ctx: ExtensionCommandContext, args?: string) {
     const usage = await fetchUsage();
     const available = usage.rate_limit_reset_credits?.available_count ?? 0;
     if (available <= 0) {

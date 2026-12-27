@@ -47,9 +47,9 @@ import {
 
 const SWEEP_INTERVAL_MS = 10_000;
 
-const TEXT = (text: string, details?: unknown) => ({
+const TEXT = (text: string, details: unknown = {}) => ({
   content: [{ type: "text" as const, text }],
-  ...(details === undefined ? {} : { details }),
+  details,
 });
 
 function describeLock(lock: LockInfo): string {
@@ -137,10 +137,11 @@ export default function (pi: ExtensionAPI) {
       let result;
       try {
         result = await acquireLock(root, absPath, me, `auto (${event.toolName})`, Date.now());
-      } catch (error: any) {
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : String(error);
         return {
           block: true,
-          reason: `WRITE DENIED: pi-fleet registry error (${error?.message ?? error}). Fix the registry or run /fleet release all.`,
+          reason: `WRITE DENIED: pi-fleet registry error (${message}). Fix the registry or run /fleet release all.`,
         };
       }
       if (result.ok) return;
@@ -276,8 +277,9 @@ export default function (pi: ExtensionAPI) {
         let result;
         try {
           result = await acquireLock(root, absPath, me, params.reason, Date.now());
-        } catch (error: any) {
-          lines.push(`ERROR ${raw} — registry failure: ${String(error?.message ?? error)}`);
+        } catch (error: unknown) {
+          const message = error instanceof Error ? error.message : String(error);
+          lines.push(`ERROR ${raw} — registry failure: ${message}`);
           claims.push({ path: absPath, ok: false });
           continue;
         }

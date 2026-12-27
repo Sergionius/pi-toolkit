@@ -45,17 +45,21 @@ export type CdtPreflightOptions = {
   runPreflight?: boolean;
 };
 
-export function parseCdtJson(result: ProcessResult, label: string): any {
+type JsonObject = Record<string, unknown>;
+
+export function parseCdtJson(result: ProcessResult, label: string): JsonObject {
   if (result.code !== 0) throw new Error(`${label} failed: ${result.stderr.trim() || result.stdout.trim()}`);
   try {
-    return JSON.parse(result.stdout);
+    const value: unknown = JSON.parse(result.stdout);
+    if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("expected a JSON object");
+    return value as JsonObject;
   } catch (error) {
     throw new Error(`${label} returned invalid JSON: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
 
-export function cdtJsonErrors(payload: any): string[] {
-  return Array.isArray(payload?.errors) ? payload.errors.map((error: unknown) => String(error)) : [];
+export function cdtJsonErrors(payload: JsonObject): string[] {
+  return Array.isArray(payload.errors) ? payload.errors.map((error: unknown) => String(error)) : [];
 }
 
 function lowerJson(value: unknown): string {
@@ -92,22 +96,26 @@ function collectValues(value: unknown, keys: Set<string>): string[] {
   return [...new Set(result.filter(Boolean))];
 }
 
-function productionLike(pipeline: string, inspect: any, plan: any): { value: boolean; reasons: string[] } {
+function field(value: unknown, key: string): unknown {
+  return typeof value === "object" && value !== null && key in value ? value[key as keyof typeof value] : undefined;
+}
+
+function productionLike(pipeline: string, inspect: JsonObject, plan: JsonObject): { value: boolean; reasons: string[] } {
   const reasons: string[] = [];
   const name = pipeline.toLowerCase();
   if (/^(prod|production|release|deploy)$/.test(name) || /(^|[-_])(prod|production)([-_]|$)/.test(name)) {
     reasons.push("pipeline name is production-like");
   }
   for (const [label, value] of [["inspection", inspect], ["plan", plan]] as const) {
-    const risk = String(value?.declared_risk ?? value?.overall_risk ?? "").toLowerCase();
+    const risk = String(field(value, "declared_risk") ?? field(value, "overall_risk") ?? "").toLowerCase();
     if (risk === "production" || risk === "prod") reasons.push(`${label} declares production risk`);
   }
-  const json = `${lowerJson(inspect?.steps)} ${lowerJson(plan?.steps)}`;
+  const json = `${lowerJson(field(inspect, "steps"))} ${lowerJson(field(plan, "steps"))}`;
   if (/("(?:profile|environment|env)"\s*:\s*"(?:prod|production)")/.test(json)) reasons.push("selected steps target production");
   return { value: reasons.length > 0, reasons };
 }
 
-function analyzeGitActions(inspect: any, plan: any): CdtGitActions {
+function analyzeGitActions(inspect: JsonObject, plan: JsonObject): CdtGitActions {
   const combined = { inspect, plan };
   const known = stringsMatching(combined, /\b(git\s+(?:add|commit|push|tag|checkout|merge|reset)|(?:commit|push|tag|checkout|merge|reset)[-_ ]?(?:changes|version|release)?)\b/i);
   const scriptEvidence = stringsMatching(combined, /(?:script|hook|command|custom|shell|bash|powershell|exec|run)/i);
@@ -121,9 +129,9 @@ function analyzeGitActions(inspect: any, plan: any): CdtGitActions {
   return { kind: "none", actions: [], evidence: explicitNoGit };
 }
 
-function analysisFromData(cwd: string, pipeline: string, pipelines: string[], inspect: any, plan: any, preflight: any): CdtPipelineAnalysis {
+function analysisFromData(cwd: string, pipeline: string, pipelines: string[], inspect: JsonObject, plan: JsonObject, preflight: unknown): CdtPipelineAnalysis {
   const production = productionLike(pipeline, inspect, plan);
-  const declaredRisk = [inspect?.declared_risk, plan?.declared_risk, plan?.overall_risk]
+  const declaredRisk = [field(inspect, "declared_risk"), field(plan, "declared_risk"), field(plan, "overall_risk")]
     .find((value) => typeof value === "string");
   const platforms = collectValues({ inspect, plan }, new Set(["platform", "platforms", "target_platform", "target_platforms"]))
     .map((value) => value.toLowerCase());

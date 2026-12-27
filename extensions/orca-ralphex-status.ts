@@ -83,15 +83,18 @@ export default function (pi: ExtensionAPI): void {
     lastProgress = "";
   });
 
-  pi.events.on("ralphex:started", (event: { name?: string } = {}) => {
+  pi.events.on("ralphex:started", (event: unknown) => {
     operationInFlight = true;
     lastProgress = "";
-    post("before_agent_start", { prompt: event.name || "Ralphex" });
+    const name = typeof event === "object" && event !== null && "name" in event && typeof event.name === "string" ? event.name : "Ralphex";
+    post("before_agent_start", { prompt: name });
     post("agent_start");
   });
 
-  pi.events.on("ralphex:progress", (event: { activity?: string } = {}) => {
-    const activity = event.activity?.replace(/\s+/g, " ").trim();
+  pi.events.on("ralphex:progress", (event: unknown) => {
+    const activity = typeof event === "object" && event !== null && "activity" in event && typeof event.activity === "string"
+      ? event.activity.replace(/\s+/g, " ").trim()
+      : "";
     if (!operationInFlight || !activity || activity === lastProgress) return;
     lastProgress = activity;
     post("agent_start", { prompt: activity });
