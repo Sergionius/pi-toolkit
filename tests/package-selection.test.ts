@@ -4,18 +4,22 @@ import { readFile, readdir } from "node:fs/promises";
 import { join, posix, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { createJiti } from "jiti";
+import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
+import { createTestPi, registerExtensions } from "./helpers/pi.ts";
+import { loadExtension } from "./helpers/load-extension.ts";
+
+interface PackageManifest { pi: { extensions: string[]; prompts: string[] }; files: string[] }
+interface SelectionConfig { packages: Array<{ source: string; skills: string[]; prompts: string[]; extensions: string[] }> }
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const jiti = createJiti(import.meta.url);
-const manifest = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
-const example = JSON.parse(await readFile(join(root, "config/package-selection.example.json"), "utf8"));
+const manifest = JSON.parse(await readFile(join(root, "package.json"), "utf8")) as PackageManifest;
+const example = JSON.parse(await readFile(join(root, "config/package-selection.example.json"), "utf8")) as SelectionConfig;
 const packageConfig = example.packages[0];
 
 const PUBLIC_DOCS = ["README.md", "docs/commands.md", "docs/ralphex.md", "docs/configuration.md"];
 const REPO_BLOB = "https://github.com/Sergionius/pi-toolkit/blob/main/";
 
-async function publicDoc(name) {
+async function publicDoc(name: string): Promise<string> {
   return readFile(join(root, name), "utf8");
 }
 
@@ -33,20 +37,12 @@ async function entryPoints() {
   return [...topLevel, ...nested].sort();
 }
 
-async function registrations(paths) {
-  const commands = [];
-  const tools = [];
-  const pi = {
-    on() {},
-    events: { on() {}, emit() {} },
-    registerCommand(name) { commands.push(name); },
-    registerTool(tool) { tools.push(tool.name); },
-  };
-  for (const path of paths) {
-    const extension = await jiti.import(join(root, path));
-    await extension.default(pi);
-  }
-  return { commands, tools };
+async function registrations(paths: readonly string[]) {
+  const pi = createTestPi();
+  const factories: ExtensionFactory[] = [];
+  for (const path of paths) factories.push(await loadExtension(join(root, path)));
+  await registerExtensions(pi, factories);
+  return { commands: pi.commands, tools: pi.tools };
 }
 
 test("selection example names real entry points exposed by the package manifest", async () => {
@@ -115,8 +111,8 @@ test("package resources have no duplicate commands or prompt template names", as
 });
 
 test("toolkit help catalog knows exactly the commands the package registers", async () => {
-  const { toolkitCatalog } = await jiti.import(join(root, "extensions/lib/toolkit-catalog.ts"));
-  const known = new Set();
+  const { toolkitCatalog } = await import("../extensions/lib/toolkit-catalog.ts");
+  const known = new Set<string>();
   for (const entry of toolkitCatalog) {
     known.add(entry.name);
     for (const alias of entry.aliases ?? []) known.add(alias);
@@ -158,7 +154,7 @@ test("public documentation links only to files that exist in the repository", as
 
 test("public documentation documents only real entry points", async () => {
   const all = await entryPoints();
-  const documented = new Set();
+  const documented = new Set<string>();
   for (const doc of PUBLIC_DOCS) {
     for (const match of (await publicDoc(doc)).matchAll(/\+extensions\/[\w/-]+\.ts/g)) {
       documented.add(match[0].slice(1));
@@ -177,7 +173,7 @@ test("the npm package ships exactly the three public docs and no internal plans"
 });
 
 test("the command reference stays consistent with the actual help catalog", async () => {
-  const { toolkitCatalog } = await jiti.import(join(root, "extensions/lib/toolkit-catalog.ts"));
+  const { toolkitCatalog } = await import("../extensions/lib/toolkit-catalog.ts");
   // Table cells escape pipes in Markdown; the reference must still quote each catalog syntax.
   const reference = ((await publicDoc("docs/commands.md")) + "\n" + (await publicDoc("docs/ralphex.md"))).replaceAll("\\|", "|");
   const names = new Set();

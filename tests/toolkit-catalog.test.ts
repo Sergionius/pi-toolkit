@@ -3,16 +3,16 @@ import { readFile, readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { createJiti } from "jiti";
+import type { ExtensionFactory, SlashCommandInfo, SourceInfo } from "@earendil-works/pi-coding-agent";
+import { createTestPi, registerExtensions } from "./helpers/pi.ts";
+import { loadExtension } from "./helpers/load-extension.ts";
+import { buildAvailableCatalog, isToolkitSource, searchCatalog, toolkitCatalog, TOOLKIT_CATEGORIES } from "../extensions/lib/toolkit-catalog.ts";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const jiti = createJiti(import.meta.url);
-const { buildAvailableCatalog, isToolkitSource, searchCatalog, toolkitCatalog, TOOLKIT_CATEGORIES } = await jiti.import(
-  join(root, "extensions/lib/toolkit-catalog.ts"),
-);
 
-const source = (value) => ({ source: value, scope: "user", origin: "package", path: "extensions/test.ts" });
-const command = (name, kind = "extension", sourceString = "git:github.com/Sergionius/pi-toolkit", description) => ({
+
+const source = (value: string): SourceInfo => ({ source: value, scope: "user", origin: "package", path: "extensions/test.ts" });
+const command = (name: string, kind: SlashCommandInfo["source"] = "extension", sourceString = "git:github.com/Sergionius/pi-toolkit", description?: string): SlashCommandInfo => ({
   name,
   description: description ?? `${name} description`,
   source: kind,
@@ -31,19 +31,12 @@ async function entryPoints() {
   return [...topLevel, ...nested].sort();
 }
 
-async function registeredCommands() {
-  const commands = [];
-  const pi = {
-    on() {},
-    events: { on() {}, emit() {} },
-    registerCommand(name) { commands.push(name); },
-    registerTool() {},
-  };
-  for (const path of await entryPoints()) {
-    const extension = await jiti.import(join(root, path));
-    await extension.default(pi);
-  }
-  return commands.sort();
+async function registeredCommands(): Promise<string[]> {
+  const pi = createTestPi();
+  const factories: ExtensionFactory[] = [];
+  for (const path of await entryPoints()) factories.push(await loadExtension(join(root, path)));
+  await registerExtensions(pi, factories);
+  return pi.commands.sort();
 }
 
 async function packageResourceNames() {
@@ -162,16 +155,21 @@ test("buildAvailableCatalog keeps the actual invocation name after Pi conflict r
   const commands = [command("btw", "extension", "npm:other-package"), command("btw:2"), command("ship")];
   const catalog = buildAvailableCatalog(commands);
   const btw = catalog.find((card) => card.entry.name === "btw");
+  assert.ok(btw);
   assert.equal(btw.name, "btw:2");
-  assert.equal(catalog.find((card) => card.entry.name === "ship").name, "ship");
+  const ship = catalog.find((card) => card.entry.name === "ship");
+  assert.ok(ship);
+  assert.equal(ship.name, "ship");
 });
 
 test("buildAvailableCatalog merges aliases into one card", () => {
   const both = buildAvailableCatalog([command("codex-usage"), command("codex-status"), command("codex-reset"), command("codex-reset-limit")]);
   const status = both.find((card) => card.entry.name === "codex-status");
+  assert.ok(status);
   assert.equal(status.name, "codex-status");
   assert.deepEqual([...status.aliases].sort(), ["codex-usage"]);
   const reset = both.find((card) => card.entry.name === "codex-reset-limit");
+  assert.ok(reset);
   assert.deepEqual([...reset.aliases].sort(), ["codex-reset"]);
   assert.equal(both.filter((card) => card.entry.name === "codex-status").length, 1);
 
@@ -256,7 +254,7 @@ test("search returns the full catalog for an empty query and nothing for unknown
 
 test("required task synonyms resolve to the intended commands", () => {
   const catalog = buildAvailableCatalog([command("rewind"), command("ship"), command("later"), command("recap"), command("zai-usage")]);
-  const top = (query) => searchCatalog(catalog, query)[0]?.entry.name;
+  const top = (query: string) => searchCatalog(catalog, query)[0]?.entry.name;
   for (const [query, expected] of [
     ["undo", "rewind"],
     ["rollback", "rewind"],

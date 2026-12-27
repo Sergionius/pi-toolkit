@@ -6,15 +6,18 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { createJiti } from "jiti";
+import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
+import { asCommandContext, createCommandContext, createTestPi, registerExtensions } from "./helpers/pi.ts";
+import { loadExtension } from "./helpers/load-extension.ts";
+import planExtension, { startAutonomousRalphexPlan, startRalphexPlan } from "../extensions/plan/index.ts";
 
 const agentDir = await mkdtemp(join(tmpdir(), "pi-toolkit-test-agent-"));
 process.env.PI_CODING_AGENT_DIR = agentDir;
 test.after(() => rm(agentDir, { recursive: true, force: true }));
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
+interface PackageManifest { pi: { prompts: string[] } }
 await writeFile(join(agentDir, "ralphex.json"), JSON.stringify({ planModel: "test/planner", execModel: "test/worker" }));
-const jiti = createJiti(import.meta.url);
-const extensionFiles = [
+const extensionFiles: readonly string[] = [
   "extensions/backlog-choice.ts",
   "extensions/btw/index.ts",
   "extensions/codex-accounts.ts",
@@ -35,74 +38,15 @@ const extensionFiles = [
   "extensions/toolkit.ts",
 ];
 
-function fakePi() {
-  const commands = [];
-  const commandDefinitions = new Map();
-  const tools = [];
-  const handlers = [];
-  const userMessages = [];
-  const customMessages = [];
-  const emittedEvents = [];
-  const modelChanges = [];
-  return {
-    commands,
-    commandDefinitions,
-    tools,
-    handlers,
-    userMessages,
-    customMessages,
-    emittedEvents,
-    modelChanges,
-    api: {
-      on(event, handler) { handlers.push({ event, handler }); },
-      registerCommand(name, definition) {
-        commands.push(name);
-        commandDefinitions.set(name, definition);
-      },
-      registerTool(definition) { tools.push(definition.name); },
-      setModel: async (model) => { modelChanges.push(model); return true; },
-      sendUserMessage(message, options) { userMessages.push({ message, options }); },
-      sendMessage(message, options) { customMessages.push({ message, options }); },
-      exec: async () => ({ stdout: "", stderr: "", code: 0 }),
-      events: { on() {}, emit(name, payload) { emittedEvents.push({ name, payload }); } },
-    },
-  };
-}
-
-function fakeCommandContext(inputAnswer) {
-  const notifications = [];
-  const inputCalls = [];
-  return {
-    notifications,
-    inputCalls,
-    ctx: {
-      cwd: root,
-      isProjectTrusted: () => false,
-      model: { provider: "test", id: "current" },
-      modelRegistry: {
-        find: (provider, id) => ({ provider, id }),
-        getProviderAuthStatus: () => ({ configured: true }),
-      },
-      sessionManager: { getSessionFile: () => "/tmp/ralphex-plan-test/session.jsonl" },
-      waitForIdle: async () => {},
-      isIdle: () => true,
-      ui: {
-        input: async (title, placeholder) => {
-          inputCalls.push({ title, placeholder });
-          return inputAnswer;
-        },
-        notify: (message, level) => notifications.push({ message, level }),
-      },
-    },
-  };
+async function loadFactories(paths: readonly string[]): Promise<ExtensionFactory[]> {
+  return Promise.all(paths.map((path) => loadExtension(join(root, path))));
 }
 
 test("all extension entry points load and register expected commands once", async () => {
   assert.ok(extensionFiles.every((path) => !path.startsWith("extensions/lib/")), "shared libraries are not entry points");
-  const pi = fakePi();
+  const pi = createTestPi();
   for (const relative of extensionFiles) {
-    const imported = await jiti.import(join(root, relative));
-    const factory = imported.default;
+    const factory = await loadExtension(join(root, relative));
     assert.equal(typeof factory, "function", `${relative} must export a default extension factory`);
     await factory(pi.api);
   }
@@ -154,7 +98,7 @@ test("ralphex bundles its own Claude wrapper without the standalone ask-claude s
 });
 
 test("prompts directory contains the bundled prompt templates", async () => {
-  const manifest = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
+  const manifest = JSON.parse(await readFile(join(root, "package.json"), "utf8")) as PackageManifest;
   const files = (await readdir(join(root, "prompts"))).filter((name) => name.endsWith(".md")).sort();
 
   assert.deepEqual(manifest.pi.prompts, ["./prompts"]);
@@ -165,12 +109,11 @@ test("prompts directory contains the bundled prompt templates", async () => {
 });
 
 test("ralphex-plan starts an isolated planning workflow from command arguments", async () => {
-  const pi = fakePi();
-  const imported = await jiti.import(join(root, "extensions", "plan", "index.ts"));
-  await imported.default(pi.api);
+  const pi = createTestPi();
+  await planExtension(pi.api);
 
-  const { ctx, inputCalls, notifications } = fakeCommandContext();
-  await imported.startRalphexPlan(pi.api, ctx, "  добавить кеширование API  ");
+  const { ctx, inputCalls, notifications } = createCommandContext(root);
+  await startRalphexPlan(pi.api, ctx, "  добавить кеширование API  ");
 
   assert.equal(inputCalls.length, 0, "an explicit request must not trigger an extra input dialog");
   assert.equal(pi.userMessages.length, 1);
@@ -190,10 +133,9 @@ test("ralphex-plan starts an isolated planning workflow from command arguments",
 });
 
 test("interactive ralphex-plan --default keeps the current model", async () => {
-  const pi = fakePi();
-  const imported = await jiti.import(join(root, "extensions", "plan", "index.ts"));
-  const { ctx } = fakeCommandContext();
-  await imported.startRalphexPlan(pi.api, ctx, "--default add caching");
+  const pi = createTestPi();
+  const { ctx } = createCommandContext(root);
+  await startRalphexPlan(pi.api, ctx, "--default add caching");
   assert.deepEqual(pi.modelChanges, []);
   assert.match(pi.userMessages[0].message, /add caching/);
   assert.doesNotMatch(pi.userMessages[0].message, /--default/);
@@ -203,16 +145,15 @@ test("ralphex-plan saves a selected draft directly without another model turn", 
   const temporary = await mkdtemp(join(tmpdir(), "ralphex-plan-direct-save-"));
   try {
     execFileSync("git", ["init", "-q"], { cwd: temporary });
-    const pi = fakePi();
-    const imported = await jiti.import(join(root, "extensions", "plan", "index.ts"));
-    await imported.default(pi.api);
-    const notifications = [];
-    const ctx = {
+    const pi = createTestPi();
+    await planExtension(pi.api);
+    const notifications: Array<{ message: string; level: string }> = [];
+    const ctx = asCommandContext({
       cwd: temporary,
       isProjectTrusted: () => false,
       model: { provider: "test", id: "current" },
       modelRegistry: {
-        find: (provider, id) => ({ provider, id }),
+        find: (provider: string, id: string) => ({ provider, id }),
         getProviderAuthStatus: () => ({ configured: true }),
       },
       hasUI: true,
@@ -220,12 +161,14 @@ test("ralphex-plan saves a selected draft directly without another model turn", 
       waitForIdle: async () => {},
       isIdle: () => true,
       ui: {
-        notify: (message, level) => notifications.push({ message, level }),
+        notify: (message: string, level?: "info" | "warning" | "error") => notifications.push({ message, level: level ?? "info" }),
         select: async () => "Save plan",
       },
-    };
-    await imported.startRalphexPlan(pi.api, ctx, "add caching");
-    const handler = pi.handlers.find(({ event }) => event === "agent_end").handler;
+    });
+    await startRalphexPlan(pi.api, ctx, "add caching");
+    const handlerEntry = pi.handlers.find(({ event }) => event === "agent_end");
+    assert.ok(handlerEntry);
+    const handler = handlerEntry.handler;
     await handler({
       messages: [{ role: "assistant", content: "<ralphex_plan>\n# Cache API\n\n## Goal\nAdd caching.\n</ralphex_plan>" }],
     }, ctx);
@@ -235,23 +178,24 @@ test("ralphex-plan saves a selected draft directly without another model turn", 
     const files = await readdir(join(temporary, "docs", "plans"));
     assert.equal(files.length, 1);
     assert.match(files[0], /^\d{4}-\d{2}-\d{2}-cache-api\.md$/);
-    assert.match(notifications.at(-1).message, /^Plan saved to docs\/plans\//);
+    const lastNotification = notifications.at(-1);
+    assert.ok(lastNotification);
+    assert.match(lastNotification.message, /^Plan saved to docs\/plans\//);
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }
 });
 
 test("ralphex-plan autonomous JSON mode reports saved decisions without executing", async () => {
-  const pi = fakePi();
-  const imported = await jiti.import(join(root, "extensions", "plan", "index.ts"));
-  const widgetCalls = [];
-  const ctx = {
+  const pi = createTestPi();
+  const widgetCalls: unknown[][] = [];
+  const ctx = asCommandContext({
     cwd: "/tmp/project",
     mode: "tui",
-    ui: { setWidget: (...args) => widgetCalls.push(args) },
-  };
-  const calls = [];
-  await imported.startAutonomousRalphexPlan(
+    ui: { setWidget: (...args: unknown[]) => widgetCalls.push(args) },
+  });
+  const calls: Array<{ request: string; model: string | undefined; useCurrent?: boolean }> = [];
+  await startAutonomousRalphexPlan(
     pi.api,
     ctx,
     "--auto --json --model openai-codex/gpt-5.6-sol add separators",
@@ -260,7 +204,7 @@ test("ralphex-plan autonomous JSON mode reports saved decisions without executin
       return {
         root: "/tmp/project",
         planPath: "/tmp/project/docs/plans/feature.md",
-        model,
+        model: model ?? "test/current",
         decisions: [{
           decision: "use a border",
           alternatives: ["divider component"],
@@ -293,12 +237,11 @@ test("ralphex-plan autonomous JSON mode reports saved decisions without executin
 });
 
 test("autonomous ralphex-plan --default forwards current-model selection", async () => {
-  const pi = fakePi();
-  const imported = await jiti.import(join(root, "extensions", "plan", "index.ts"));
-  const calls = [];
-  await imported.startAutonomousRalphexPlan(
+  const pi = createTestPi();
+  const calls: Array<{ request: string; model: string | undefined; useCurrent?: boolean }> = [];
+  await startAutonomousRalphexPlan(
     pi.api,
-    { cwd: root, mode: "tui", ui: { setWidget() {} } },
+    asCommandContext({ cwd: root, mode: "tui", ui: { setWidget() {} } }),
     "--auto --default plan caching",
     async (_ctx, request, model, _pi, useCurrent) => {
       calls.push({ request, model, useCurrent });
@@ -309,10 +252,9 @@ test("autonomous ralphex-plan --default forwards current-model selection", async
 });
 
 test("ralphex-plan autonomous JSON mode returns structured blocked output", async () => {
-  const pi = fakePi();
-  const imported = await jiti.import(join(root, "extensions", "plan", "index.ts"));
-  const ctx = { cwd: "/tmp/project", mode: "tui", ui: { setWidget() {} } };
-  await imported.startAutonomousRalphexPlan(pi.api, ctx, "--auto --json task", async () => {
+  const pi = createTestPi();
+  const ctx = asCommandContext({ cwd: "/tmp/project", mode: "tui", ui: { setWidget() {} } });
+  await startAutonomousRalphexPlan(pi.api, ctx, "--auto --json task", async () => {
     throw new Error("planning model is unavailable");
   });
   assert.deepEqual(JSON.parse(pi.customMessages[0].message.content), {
@@ -324,11 +266,10 @@ test("ralphex-plan autonomous JSON mode returns structured blocked output", asyn
 });
 
 test("ralphex-plan asks for a request when command arguments are empty", async () => {
-  const pi = fakePi();
-  const imported = await jiti.import(join(root, "extensions", "plan", "index.ts"));
-  const { ctx, inputCalls } = fakeCommandContext("спланировать новый экран профиля");
+  const pi = createTestPi();
+  const { ctx, inputCalls } = createCommandContext(root, "спланировать новый экран профиля");
 
-  await imported.startRalphexPlan(pi.api, ctx, "");
+  await startRalphexPlan(pi.api, ctx, "");
 
   assert.deepEqual(inputCalls, [
     { title: "Ralphex plan", placeholder: "What should the implementation plan cover?" },
@@ -338,11 +279,10 @@ test("ralphex-plan asks for a request when command arguments are empty", async (
 });
 
 test("ralphex-plan cancellation sends no prompt", async () => {
-  const pi = fakePi();
-  const imported = await jiti.import(join(root, "extensions", "plan", "index.ts"));
-  const { ctx, notifications } = fakeCommandContext(undefined);
+  const pi = createTestPi();
+  const { ctx, notifications } = createCommandContext(root);
 
-  await imported.startRalphexPlan(pi.api, ctx, "   ");
+  await startRalphexPlan(pi.api, ctx, "   ");
 
   assert.equal(pi.userMessages.length, 0);
   assert.deepEqual(notifications, [{ message: "Ralphex plan creation cancelled", level: "warning" }]);
