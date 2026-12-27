@@ -150,6 +150,10 @@ export function asCommandContext(value: unknown): ExtensionCommandContext {
   return value as ExtensionCommandContext;
 }
 
+export function asExtensionContext(value: unknown): ExtensionContext {
+  return value as ExtensionContext;
+}
+
 export function asToolContext(value: unknown): ExtensionToolContext {
   return value as ExtensionToolContext;
 }

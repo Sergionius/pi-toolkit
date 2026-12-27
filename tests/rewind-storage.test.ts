@@ -3,11 +3,8 @@ import { mkdtemp, mkdir, readFile, rm, symlink, writeFile, chmod } from "node:fs
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
-import { createJiti } from "jiti";
-
-const jiti = createJiti(import.meta.url);
-const storage = await jiti.import(new URL("../extensions/rewind/storage.ts", import.meta.url).pathname);
-const checkpoints = await jiti.import(new URL("../extensions/rewind/checkpoints.ts", import.meta.url).pathname);
+import * as storage from "../extensions/rewind/storage.ts";
+import * as checkpoints from "../extensions/rewind/checkpoints.ts";
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), "pi-rewind-"));
@@ -30,7 +27,7 @@ test("captures content, checksum, existence, and mode without following symlinks
     assert.equal(snap.exists, true); assert.equal(snap.kind, "file"); assert.equal(snap.supported, true); assert.equal(snap.size, 6); assert.equal(typeof snap.sha256, "string"); assert.ok(snap.mode);
     await symlink(f.file, join(f.root, "link"));
     const link = await storage.captureFileSnapshot(f.root, join(f.root, "link"));
-    assert.equal(link.supported, false); assert.match(link.reason, /symbolic/);
+    assert.equal(link.supported, false); assert.ok(link.reason); assert.match(link.reason, /symbolic/);
   } finally { await f.cleanup(); }
 });
 
@@ -43,7 +40,8 @@ test("checkpoint preserves original and expected states and deduplicates blobs",
     await writeFile(f.other, "after");
     await checkpoints.recordExpectedState(checkpoints.storageFor({ agentDir: f.agent, repositoryRoot: f.root, worktreeRoot: f.root }), cp, [f.file, f.other]);
     const loaded = await checkpoints.loadCheckpoint(checkpoints.storageFor({ agentDir: f.agent, repositoryRoot: f.root, worktreeRoot: f.root }), cp.id);
-    assert.equal(loaded.sessionId, "s"); assert.equal(loaded.userMessageId, "u"); assert.equal(loaded.files["file.txt"].exists, true); assert.equal(loaded.expected["new.txt"].exists, true);
+    assert.ok(loaded);
+    assert.equal(loaded.sessionId, "s"); assert.equal(loaded.userMessageId, "u"); assert.equal(loaded.files["file.txt"]?.exists, true); assert.equal(loaded.expected["new.txt"]?.exists, true);
     assert.equal(checkpoints.classifyFileChange(loaded.files["new.txt"], loaded.expected["new.txt"]), "create");
     assert.equal(checkpoints.classifyFileChange(loaded.files["file.txt"], loaded.expected["file.txt"]), "modify");
     const blobs = await (await import("node:fs/promises")).readdir(checkpoints.storageFor({ agentDir: f.agent, repositoryRoot: f.root, worktreeRoot: f.root }).blobs);
