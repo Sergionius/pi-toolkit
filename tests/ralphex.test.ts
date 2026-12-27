@@ -2,9 +2,8 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, relative } from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 import * as planModule from "../extensions/ralphex/plan.ts";
 import { buildRalphexPlanPrompt } from "../extensions/plan/index.ts";
 import * as modelConfig from "../extensions/ralphex/model-config.ts";
@@ -15,8 +14,6 @@ import type { ProcessResult, WorkerOptions } from "../extensions/ralphex/process
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 
 const commandContext = (value: unknown): ExtensionCommandContext => asCommandContext(value);
-
-const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 
 const sample = `# Feature
 

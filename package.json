@@ -32,7 +32,8 @@
   "scripts": {
     "test": "node --import tsx --test tests/*.test.ts && bash tests/ralphex-claude.test.sh",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint \"extensions/**/*.ts\" \"tests/**/*.ts\" eslint.config.ts --max-warnings 0"
+    "lint": "eslint \"extensions/**/*.ts\" \"tests/**/*.ts\" eslint.config.ts --max-warnings 0",
+    "check": "npm run typecheck && npm run lint && npm test"
   },
   "devDependencies": {
     "@earendil-works/pi-ai": "^1.10.0",

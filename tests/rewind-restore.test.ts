@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -43,7 +43,7 @@ test("builds cumulative plan and restores only confirmed files", async () => {
     const secondExpected = second.expected["file.txt"];
     assert.ok(firstFile); assert.ok(secondExpected); assert.ok(plan.files[0]?.target);
     assert.equal(plan.files[0].target.sha256, firstFile.sha256);
-    const storedBlobs = await (await import("node:fs/promises")).readdir(checkpoints.storageFor({ repositoryRoot: f.root, worktreeRoot: f.root }).blobs);
+    const storedBlobs = await readdir(checkpoints.storageFor({ repositoryRoot: f.root, worktreeRoot: f.root }).blobs);
     assert.ok(firstFile.blob); assert.ok(storedBlobs.includes(firstFile.blob));
     assert.ok(plan.files[0]?.expected); assert.equal(plan.files[0].expected.sha256, secondExpected.sha256);
     const shown = await preview.previewRestore(f.ctx, first, [first, second]);

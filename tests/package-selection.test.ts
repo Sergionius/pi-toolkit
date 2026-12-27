@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { createTestPi, registerExtensions } from "./helpers/pi.ts";
 import { loadExtension } from "./helpers/load-extension.ts";
+import { toolkitCatalog } from "../extensions/lib/toolkit-catalog.ts";
 
 interface PackageManifest { pi: { extensions: string[]; prompts: string[] }; files: string[] }
 interface SelectionConfig { packages: Array<{ source: string; skills: string[]; prompts: string[]; extensions: string[] }> }
@@ -111,7 +112,6 @@ test("package resources have no duplicate commands or prompt template names", as
 });
 
 test("toolkit help catalog knows exactly the commands the package registers", async () => {
-  const { toolkitCatalog } = await import("../extensions/lib/toolkit-catalog.ts");
   const known = new Set<string>();
   for (const entry of toolkitCatalog) {
     known.add(entry.name);
@@ -173,7 +173,6 @@ test("the npm package ships exactly the three public docs and no internal plans"
 });
 
 test("the command reference stays consistent with the actual help catalog", async () => {
-  const { toolkitCatalog } = await import("../extensions/lib/toolkit-catalog.ts");
   // Table cells escape pipes in Markdown; the reference must still quote each catalog syntax.
   const reference = ((await publicDoc("docs/commands.md")) + "\n" + (await publicDoc("docs/ralphex.md"))).replaceAll("\\|", "|");
   const names = new Set();

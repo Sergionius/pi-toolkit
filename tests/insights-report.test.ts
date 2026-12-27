@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile as put } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import test from "node:test";
 import { join } from "node:path";
@@ -41,7 +41,6 @@ test("empty reports distinguish no confirmed calls from proof of no usage", () =
 test("reads only feedback rules and writes outside the project", async () => {
   const project = await mkdtemp(join(tmpdir(), "pi-insights-report-project-"));
   const agent = await mkdtemp(join(tmpdir(), "pi-insights-report-agent-"));
-  const { mkdir, writeFile: put } = await import("node:fs/promises");
   await mkdir(join(project, ".pi", "feedback-memory"), { recursive: true });
   await put(join(project, ".pi", "feedback-memory", "memory.json"), JSON.stringify([{ rule: "Use local config", evidence: "secret message", credentials: "token" }]));
   const rules = await report.readFeedbackRules(project);

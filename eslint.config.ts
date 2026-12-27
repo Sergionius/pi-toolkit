@@ -51,4 +51,15 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    files: ["tests/**/*.test.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [{ name: "jiti", message: "Use tests/helpers/load-extension.ts for integration loading instead." }],
+        },
+      ],
+    },
+  },
 );

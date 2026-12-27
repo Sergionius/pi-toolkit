@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile, chmod } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile, chmod } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
@@ -44,7 +44,7 @@ test("checkpoint preserves original and expected states and deduplicates blobs",
     assert.equal(loaded.sessionId, "s"); assert.equal(loaded.userMessageId, "u"); assert.equal(loaded.files["file.txt"]?.exists, true); assert.equal(loaded.expected["new.txt"]?.exists, true);
     assert.equal(checkpoints.classifyFileChange(loaded.files["new.txt"], loaded.expected["new.txt"]), "create");
     assert.equal(checkpoints.classifyFileChange(loaded.files["file.txt"], loaded.expected["file.txt"]), "modify");
-    const blobs = await (await import("node:fs/promises")).readdir(checkpoints.storageFor({ agentDir: f.agent, repositoryRoot: f.root, worktreeRoot: f.root }).blobs);
+    const blobs = await readdir(checkpoints.storageFor({ agentDir: f.agent, repositoryRoot: f.root, worktreeRoot: f.root }).blobs);
     assert.equal(blobs.length, 2);
   } finally { await f.cleanup(); }
 });

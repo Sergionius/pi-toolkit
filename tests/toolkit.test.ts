@@ -3,7 +3,6 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 import toolkit from "../extensions/toolkit.ts";
 import { ToolkitPalette } from "../extensions/lib/toolkit-palette.ts";
 import { createTestPi, asCommandContext } from "./helpers/pi.ts";
@@ -11,7 +10,7 @@ import type { ExtensionCommandContext, RegisteredCommand, SlashCommandInfo } fro
 import type { Component, TUI } from "@earendil-works/pi-tui";
 import { KeybindingsManager, TUI_KEYBINDINGS } from "@earendil-works/pi-tui";
 
-const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
+const root = resolve(import.meta.dirname, "..");
 
 const tui = { requestRender() {} } as TUI;
 type TestTheme = { fg: (name: string, text: string) => string };
