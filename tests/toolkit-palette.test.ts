@@ -1,23 +1,21 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createJiti } from "jiti";
+import type { Component, TUI } from "@earendil-works/pi-tui";
+import type { ToolkitCategory, ToolkitCommand } from "../extensions/lib/toolkit-catalog.ts";
 import { KeybindingsManager, TUI_KEYBINDINGS, visibleWidth } from "@earendil-works/pi-tui";
-import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-
-const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const jiti = createJiti(import.meta.url);
-const {
+import type { Theme, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import { asCommandContext } from "./helpers/pi.ts";
+import {
   DEFAULT_PALETTE_MAX_VISIBLE,
   PALETTE_EMPTY_MESSAGE,
   PALETTE_HINTS,
   PALETTE_TITLE,
   ToolkitPalette,
   showToolkitPalette,
-} = await jiti.import(join(root, "extensions/lib/toolkit-palette.ts"));
+} from "../extensions/lib/toolkit-palette.ts";
 
-const tui = { requestRender() {} };
-const theme = { fg: (_name, text) => text };
+const tui = { requestRender() {} } as TUI;
+const theme: Theme = { fg: (_name: string, text: string) => text } as Theme;
 const keybindings = new KeybindingsManager(TUI_KEYBINDINGS);
 const DOWN = "\x1b[B";
 const UP = "\x1b[A";
@@ -28,7 +26,7 @@ const PAGE_DOWN = "\x1b[6~";
 const PAGE_UP = "\x1b[5~";
 
 let sequence = 0;
-function card(name, category, description, extra = {}) {
+function card(name: string, category: ToolkitCategory, description: string, extra: { syntax?: string; examples?: string[]; synonyms?: string[]; notes?: string } = {}): ToolkitCommand {
   sequence += 1;
   return {
     name,
@@ -46,7 +44,7 @@ function card(name, category, description, extra = {}) {
   };
 }
 
-function fixture() {
+function fixture(): ToolkitCommand[] {
   sequence = 0;
   return [
     card("btw", "Everyday", "Ask a side question", { examples: ["/btw explain this error", "/btw how does retry work?", "/btw what changed today"] }),
@@ -64,9 +62,9 @@ function fixture() {
   ];
 }
 
-function createPalette(commands, { query, maxVisible } = {}) {
-  const picked = [];
-  const cancelled = [];
+function createPalette(commands: ToolkitCommand[], { query, maxVisible }: { query?: string; maxVisible?: number } = {}) {
+  const picked: ToolkitCommand[] = [];
+  const cancelled: boolean[] = [];
   const palette = new ToolkitPalette(tui, theme, keybindings, { commands, initialQuery: query, maxVisible }, {
     onSelect: (command) => picked.push(command),
     onCancel: () => cancelled.push(true),
@@ -76,6 +74,7 @@ function createPalette(commands, { query, maxVisible } = {}) {
 
 test("palette keeps catalog order without a query and renders groups, details, and hints", () => {
   const { palette } = createPalette(fixture());
+  assert.ok(palette.selectedCommand);
   assert.equal(palette.selectedIndex, 0);
   assert.equal(palette.selectedCommand.name, "btw");
   const lines = palette.render(64);
@@ -95,6 +94,7 @@ test("palette keeps catalog order without a query and renders groups, details, a
 
 test("arrow keys move the selection, wrap at both ends, and highlight the row", () => {
   const { palette } = createPalette(fixture());
+  assert.ok(palette.selectedCommand);
   assert.equal(palette.selectedCommand.name, "btw");
   palette.handleInput(DOWN);
   assert.equal(palette.selectedCommand.name, "later");
@@ -112,6 +112,7 @@ test("arrow keys move the selection, wrap at both ends, and highlight the row", 
 
 test("typing filters results immediately and backspace restores them", () => {
   const { palette } = createPalette(fixture());
+  assert.ok(palette.selectedCommand);
   palette.handleInput("s");
   assert.ok(palette.filteredCommands.length > 1);
   palette.handleInput("h");
@@ -125,10 +126,12 @@ test("typing filters results immediately and backspace restores them", () => {
 
 test("Enter selects the highlighted command and passes it to the caller", () => {
   const { palette, picked, cancelled } = createPalette(fixture());
+  assert.ok(palette.selectedCommand);
   palette.handleInput("s");
   palette.handleInput("h");
   palette.handleInput(ENTER);
   assert.equal(picked.length, 1);
+  assert.ok(picked[0]);
   assert.equal(picked[0].name, "ship");
   assert.equal(picked[0].entry.category, "Git & Delivery");
   assert.equal(cancelled.length, 0);
@@ -136,6 +139,7 @@ test("Enter selects the highlighted command and passes it to the caller", () => 
 
 test("Esc cancels and never selects", () => {
   const { palette, picked, cancelled } = createPalette(fixture());
+  assert.ok(palette.selectedCommand);
   palette.handleInput("g");
   palette.handleInput(ESCAPE);
   assert.equal(cancelled.length, 1);
@@ -144,6 +148,7 @@ test("Esc cancels and never selects", () => {
 
 test("empty results show the empty state, Enter selects nothing, and typing still works", () => {
   const { palette, picked, cancelled } = createPalette(fixture());
+  assert.ok(palette.selectedCommand);
   for (const char of "zzz") palette.handleInput(char);
   assert.equal(palette.filteredCommands.length, 0);
   const lines = palette.render(64).join("\n");
@@ -161,6 +166,7 @@ test("empty results show the empty state, Enter selects nothing, and typing stil
 
 test("long lists scroll and keep the selection visible", () => {
   const { palette } = createPalette(fixture(), { maxVisible: 4 });
+  assert.ok(palette.selectedCommand);
   assert.equal(palette.maxVisible, 4);
   for (let i = 0; i < 6; i += 1) palette.handleInput(DOWN);
   assert.equal(palette.selectedCommand.name, "fleet");
@@ -177,6 +183,7 @@ test("long lists scroll and keep the selection visible", () => {
 
 test("filtering after scrolling shows the first matching row", () => {
   const { palette } = createPalette(fixture(), { maxVisible: 4 });
+  assert.ok(palette.selectedCommand);
   for (let i = 0; i < 8; i++) palette.handleInput(DOWN);
   for (const key of "ship") palette.handleInput(key);
   assert.ok(palette.render(64).some(line => line.includes("› /ship")));
@@ -184,6 +191,7 @@ test("filtering after scrolling shows the first matching row", () => {
 
 test("narrow and wide terminals keep both borders aligned", () => {
   const { palette } = createPalette(fixture());
+  assert.ok(palette.selectedCommand);
   for (const width of [200, 80, 64, 40, 30]) {
     const lines = palette.render(width);
     assert.ok(lines.length > 1, `width ${width}`);
@@ -198,12 +206,13 @@ test("narrow and wide terminals keep both borders aligned", () => {
 
 test("initial query preselects the match and shows its details", () => {
   const { palette, picked } = createPalette(fixture(), { query: "/rewind" });
-  assert.equal(palette.selectedCommand.name, "rewind");
-  const text = palette.render(64).join("\n");
+  assert.ok(palette.selectedCommand);
+  assert.equal(palette.selectedCommand.name, "rewind");  const text = palette.render(64).join("\n");
   assert.ok(text.includes("/rewind [arg]"));
   assert.ok(text.includes("Browse protected tasks and restore state"));
   assert.ok(text.includes("Note: Restore shows a preview before applying."));
   palette.handleInput(ENTER);
+  assert.ok(picked[0]);
   assert.equal(picked[0].name, "rewind");
 });
 
@@ -218,33 +227,36 @@ test("details show at most two examples so cards stay compact", () => {
 test("showToolkitPalette resolves with the selection or null on cancel", async () => {
   assert.ok(DEFAULT_PALETTE_MAX_VISIBLE > 0);
 
-  const makeContext = (drive) => ({
+  const makeContext = (drive: (component: ToolkitPalette) => void) => ({
     ui: {
-      custom: async (factory, options) => {
+      custom: async (factory: (tui: TUI, theme: Theme, keybindings: KeybindingsManager, done: (value: unknown) => void) => Promise<Component> | Component, options: { overlay?: boolean }) => {
         assert.equal(options.overlay, true);
-        let result;
-        const component = await factory(tui, theme, keybindings, (value) => { result = value; });
+        let result: unknown;
+        const component = await factory(tui, theme, keybindings, (value: unknown) => { result = value; });
+        assert.ok(component instanceof ToolkitPalette);
         drive(component);
         return result;
       },
     },
   });
 
-  const selected = await showToolkitPalette(makeContext((component) => {
+  const selected = await showToolkitPalette(asCommandContext(makeContext((component) => {
     component.handleInput("s");
     component.handleInput("h");
     component.handleInput(ENTER);
-  }), fixture());
+  })), fixture());
+  assert.ok(selected);
   assert.deepEqual({ name: selected.command.name, category: selected.command.entry.category }, { name: "ship", category: "Git & Delivery" });
 
-  const cancelled = await showToolkitPalette(makeContext((component) => {
+  const cancelled = await showToolkitPalette(asCommandContext(makeContext((component) => {
     component.handleInput(ESCAPE);
-  }), fixture());
+  })), fixture());
   assert.equal(cancelled, null);
 });
 
 test("selection and cancellation fire only once per opened palette", () => {
   const { palette, picked, cancelled } = createPalette(fixture());
+  assert.ok(palette.selectedCommand);
   palette.handleInput(ENTER);
   palette.handleInput(ENTER);
   palette.handleInput(ESCAPE);

@@ -1,49 +1,59 @@
 import assert from "node:assert/strict";
-import { resolve } from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
-import { createJiti } from "jiti";
+import * as later from "../extensions/later.ts";
+import type { LaterPlan, LaterTask } from "../extensions/later.ts";
+import { createTestPi, asCommandContext } from "./helpers/pi.ts";
+import type { ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
-const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const jiti = createJiti(import.meta.url);
-const later = await jiti.import(resolve(root, "extensions/later.ts"));
-
-const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+type LaterCommand = { handler: (args: string, ctx: ExtensionCommandContext) => Promise<void> };
+class RequiredMap<K, V> extends Map<K, V> {
+  override get(key: K): V {
+    const value = super.get(key);
+    assert.ok(value);
+    return value;
+  }
+}
+function eventHandler(pi: ReturnType<typeof fakePi>, event: string) {
+  const entry = pi.handlers.find((item) => item.event === event);
+  assert.ok(entry);
+  return entry.handler as (event: unknown, ctx: ExtensionContext) => unknown;
+}
+class Records<T> extends Array<T> {
+  override at(index: number): T {
+    const value = super.at(index);
+    assert.ok(value);
+    return value;
+  }
+}
 
 function fakePi() {
-  const handlers = [];
-  const commands = new Map();
-  const userMessages = [];
-  const statusSets = [];
-  const notifications = [];
+  const userMessages: Array<{ message: string; options?: unknown }> = [];
+  const statusSets = new Records<{ key: string; text?: string }>();
+  const notifications = new Records<{ message: string; type?: string }>();
+  const testPi = createTestPi({
+    getCommands: () => [{ name: "ralphex-exec", source: "extension", sourceInfo: { path: "test", source: "test", scope: "user", origin: "package" } }],
+    onUserMessage: (message, options) => userMessages.push({ message, options }),
+  });
+  const commands = new RequiredMap<string, LaterCommand>();
+  testPi.api.registerCommand = (name, definition) => { commands.set(name, definition); };
   const ui = {
-    notify: (message, type) => notifications.push({ message, type }),
-    setStatus: (key, text) => statusSets.push({ key, text }),
-    select: async () => undefined,
-    confirm: async () => true,
-    input: async () => undefined,
-    editor: async () => undefined,
+    notify: (message: string, type?: "info" | "warning" | "error") => notifications.push({ message, type }),
+    setStatus: (key: string, text?: string) => statusSets.push({ key, text }),
+    select: async (): Promise<string | undefined> => undefined,
+    confirm: async (): Promise<boolean> => true,
+    input: async (): Promise<string | undefined> => undefined,
+    editor: async (): Promise<string | undefined> => undefined,
   };
   return {
-    handlers,
+    handlers: testPi.handlers,
     commands,
     userMessages,
     statusSets,
     notifications,
     ui,
-    api: {
-      getCommands: () => [{ name: "ralphex-exec" }],
-      on(event, handler) {
-        handlers.push({ event, handler });
-      },
-      registerCommand(name, definition) {
-        commands.set(name, definition);
-      },
-      sendUserMessage(message, options) {
-        userMessages.push({ message, options });
-      },
-    },
-    ctx: { ui, isIdle: () => true, hasPendingMessages: () => false },
+    api: testPi.api,
+    ctx: asCommandContext({ ui, isIdle: () => true, hasPendingMessages: () => false }),
   };
 }
 
@@ -113,9 +123,15 @@ test("parseLaterArgs rejects invalid and past absolute times with error plans", 
   });
 
   assert.equal(later.parseLaterArgs("15:1 x").action, "usage", "15:1 does not match HH:MM");
-  assert.match(later.parseLaterArgs("15:1 x").reason, /local time like 15:01/);
+  const invalidShort = later.parseLaterArgs("15:1 x");
+  assert.equal(invalidShort.action, "usage");
+  assert.ok("reason" in invalidShort);
+  assert.match(invalidShort.reason ?? "", /local time like 15:01/);
   assert.equal(later.parseLaterArgs("15:01:30 x").action, "usage", "HH:MM:SS is out of scope");
-  assert.match(later.parseLaterArgs("15:01:30 x").reason, /local time like 15:01/);
+  const invalidSeconds = later.parseLaterArgs("15:01:30 x");
+  assert.equal(invalidSeconds.action, "usage");
+  assert.ok("reason" in invalidSeconds);
+  assert.match(invalidSeconds.reason ?? "", /local time like 15:01/);
 });
 
 test("parseLaterArgs keeps relative delays unchanged alongside absolute time", () => {
@@ -136,9 +152,8 @@ test("formatRemaining renders compact human-readable remaining time", () => {
 });
 
 test("LaterScheduler fires tasks with payload, removes them, and supports cancellation", async () => {
-  const fired = [];
-  const scheduler = new later.LaterScheduler((task) => fired.push(task));
-  const start = 1_000;
+  const fired: LaterTask[] = [];
+  const scheduler = new later.LaterScheduler((task) => fired.push(task));  const start = 1_000;
   let now = start;
 
   const first = scheduler.schedule(5, "/a first", now);
@@ -186,7 +201,9 @@ test("later command schedules commands with template expansion and plain message
   await handler("1s /ralphex-exec plan.md", pi.ctx);
   await handler("1s check the build", pi.ctx);
   assert.equal(pi.userMessages.length, 0, "nothing is sent before the delay elapses");
-  assert.ok(pi.statusSets.at(-1).text.includes("2 pending"), "status line tracks the queue");
+  const queueStatus = pi.statusSets.at(-1).text;
+  assert.ok(queueStatus);
+  assert.match(queueStatus, /2 pending/, "status line tracks the queue");
 
   await sleep(1_200);
   assert.equal(pi.userMessages.length, 2);
@@ -227,17 +244,20 @@ test("later menu edits task content and keeps its id", async () => {
   await handler("", pi.ctx);
   await handler("list", pi.ctx);
   assert.match(pi.notifications.at(-1).message, /#1 in 1h 00m .*updated content/);
-  pi.handlers.find(({ event }) => event === "session_shutdown").handler();
+  eventHandler(pi, "session_shutdown")({}, pi.ctx);
 });
 
 test("LaterScheduler updates in place and runNow consumes a task only once", async () => {
-  const fired = [];
-  const scheduler = new later.LaterScheduler(task => fired.push(task));
+  const fired: LaterTask[] = [];
+  const scheduler = new later.LaterScheduler((task) => fired.push(task));
   const original = scheduler.schedule(60_000, "old");
   const updated = scheduler.update(original.id, 60_000, "new");
+  assert.ok(updated);
   assert.equal(updated.id, original.id);
   assert.equal(scheduler.list()[0].payload, "new");
-  assert.equal(scheduler.runNow(original.id).payload, "new");
+  const runNow = scheduler.runNow(original.id);
+  assert.ok(runNow);
+  assert.equal(runNow.payload, "new");
   assert.equal(scheduler.runNow(original.id), null);
   assert.deepEqual(fired.map(task => task.payload), ["new"]);
 });
@@ -263,7 +283,7 @@ test("later command supports list and cancel, and session changes cancel pending
   assert.equal(pi.notifications.at(-1).message, "Cancelled 1 /later task(s).");
 
   await handler("1h /ralphex-exec plan.md", pi.ctx);
-  const switchHandler = pi.handlers.find(({ event }) => event === "session_before_switch").handler;
+  const switchHandler = eventHandler(pi, "session_before_switch");
   await switchHandler({}, pi.ctx);
   assert.match(pi.notifications.at(-1).message, /cancelled 1 pending \/later task\(s\)/);
 
@@ -273,7 +293,7 @@ test("later command supports list and cancel, and session changes cancel pending
 
   assert.ok(pi.handlers.some(({ event }) => event === "session_before_fork"), "forks cancel pending tasks too");
   await handler("1h /ralphex-exec plan.md", pi.ctx);
-  const shutdownHandler = pi.handlers.find(({ event }) => event === "session_shutdown").handler;
+  const shutdownHandler = eventHandler(pi, "session_shutdown");
   await shutdownHandler({}, pi.ctx);
   await handler("list", pi.ctx);
   assert.equal(pi.notifications.at(-1).message, "No pending /later tasks.", "shutdown clears the queue");
@@ -319,7 +339,9 @@ test("path-like payloads schedule as plain text while unknown commands stay reje
 
   await handler("1s /compcat plan.md", pi.ctx);
   assert.match(pi.notifications.at(-1).message, /^Unsupported command/, "typo'd short commands still rejected");
-  assert.match(pi.statusSets.at(-1).text, /1 pending/, "only the path task is queued");
+  const pendingStatus = pi.statusSets.at(-1).text;
+  assert.ok(pendingStatus);
+  assert.match(pendingStatus, /1 pending/, "only the path task is queued");
 
   await sleep(1_200);
   assert.equal(pi.userMessages.length, 1);
@@ -341,7 +363,9 @@ test("later command schedules an absolute HH:MM task and reports the at-label", 
 
   assert.match(pi.notifications.at(-1).message, /^Scheduled \/later #1 at \d{2}:\d{2} \(in/);
   assert.ok(pi.notifications.at(-1).message.includes(`at ${label}`), "confirmation echoes the requested local time");
-  assert.match(pi.statusSets.at(-1).text, /1 pending/, "task is queued in the scheduler");
+  const absoluteStatus = pi.statusSets.at(-1).text;
+  assert.ok(absoluteStatus);
+  assert.match(absoluteStatus, /1 pending/, "task is queued in the scheduler");
 });
 
 test("later command reports an invalid absolute time as a warning without scheduling", async () => {

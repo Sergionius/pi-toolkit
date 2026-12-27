@@ -3,20 +3,25 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { createJiti } from "jiti";
+import backlogChoice from "../extensions/backlog-choice.ts";
+import { createTestPi } from "./helpers/pi.ts";
+import type { ExtensionToolContext, ToolDefinition } from "@earendil-works/pi-coding-agent";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const jiti = createJiti(import.meta.url);
 
-async function loadTool() {
-  let tool;
-  const imported = await jiti.import(resolve(root, "extensions/backlog-choice.ts"));
-  imported.default({ registerTool(definition) { tool = definition; } });
+function loadTool(): ToolDefinition {
+  const pi = createTestPi();
+  backlogChoice(pi.api);
+  const tool = pi.toolDefinitions[0];
+  assert.ok(tool);
   return tool;
 }
 
-function context(hasUI, select) {
-  return { hasUI, ui: { select } };
+function context(hasUI: boolean, select: (question: string, options: string[]) => Promise<string | undefined>): ExtensionToolContext {
+  return {
+    hasUI,
+    ui: { select },
+  } as ExtensionToolContext;
 }
 
 const args = { question: "Fix item?", options: ["Fix item", "Leave unchanged"] };
@@ -31,6 +36,7 @@ test("backlog choice selects the explicit menu action outside Plan Mode", async 
     return "Leave unchanged";
   }));
   assert.deepEqual(seen, [args.question, args.options]);
+  assert.ok(result.details && typeof result.details === "object" && "selected" in result.details);
   assert.equal(result.details.selected, "Leave unchanged");
   assert.equal(result.isError, undefined);
 });
@@ -47,9 +53,12 @@ test("cancellation, missing UI and invalid options never authorize an action", a
 });
 
 test("backlog skill is bundled with source attribution and Pi-specific commands", async () => {
-  const manifest = JSON.parse(await readFile(resolve(root, "package.json"), "utf8"));
+  const parsed: unknown = JSON.parse(await readFile(resolve(root, "package.json"), "utf8"));
+  assert.ok(parsed && typeof parsed === "object" && "pi" in parsed);
+  const pi = parsed.pi;
+  assert.ok(pi && typeof pi === "object" && "skills" in pi);
+  assert.deepEqual(pi.skills, ["./skills"]);
   const skill = await readFile(resolve(root, "skills/backlog/SKILL.md"), "utf8");
-  assert.deepEqual(manifest.pi.skills, ["./skills"]);
   assert.match(skill, /name: backlog/);
   assert.match(skill, /umputun\/cc-thingz/);
   assert.match(skill, /\/skill:backlog --all/);

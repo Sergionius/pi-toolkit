@@ -13,11 +13,18 @@ import type { TSchema } from "typebox";
 
 type RegisteredEvent = { [E in ExtensionEvent as E["type"]]: { event: E["type"]; handler: ExtensionHandler<E> } }[ExtensionEvent["type"]];
 
+export interface TestPiOptions {
+  getCommands?: () => ReturnType<ExtensionAPI["getCommands"]>;
+  onUserMessage?: (content: string, options?: Parameters<ExtensionAPI["sendUserMessage"]>[1]) => void;
+  onMessage?: (message: Parameters<ExtensionAPI["sendMessage"]>[0], options?: Parameters<ExtensionAPI["sendMessage"]>[1]) => void;
+}
+
 export interface TestPi {
   api: ExtensionAPI;
   commands: string[];
   commandDefinitions: Map<string, Omit<RegisteredCommand, "name" | "sourceInfo">>;
   tools: string[];
+  toolDefinitions: ToolDefinition[];
   handlers: Array<{ event: string; handler: (event: unknown, ctx: ExtensionContext) => unknown }>;
   userMessages: Array<{ message: string; options?: unknown }>;
   customMessages: Array<{ message: { content: string }; options?: unknown }>;
@@ -29,10 +36,11 @@ const unsupported = (name: string): never => {
   throw new Error(`Test Pi adapter does not support ${name}`);
 };
 
-export function createTestPi(): TestPi {
+export function createTestPi(factoryOptions: TestPiOptions = {}): TestPi {
   const commands: string[] = [];
   const commandDefinitions = new Map<string, Omit<RegisteredCommand, "name" | "sourceInfo">>();
   const tools: string[] = [];
+  const toolDefinitions: ToolDefinition[] = [];
   const handlers: TestPi["handlers"] = [];
   const userMessages: TestPi["userMessages"] = [];
   const customMessages: TestPi["customMessages"] = [];
@@ -55,15 +63,20 @@ export function createTestPi(): TestPi {
     },
     registerTool<TParams extends TSchema, TDetails = unknown, TState = unknown>(definition: ToolDefinition<TParams, TDetails, TState>) {
       tools.push(definition.name);
+      toolDefinitions.push(definition as ToolDefinition);
     },
     setModel: async (model: unknown) => {
       modelChanges.push(model);
       return true;
     },
-    sendUserMessage(content: string, options?: unknown) { userMessages.push({ message: content, options }); },
+    sendUserMessage(content: string, options?: Parameters<ExtensionAPI["sendUserMessage"]>[1]) {
+      userMessages.push({ message: content, options });
+      factoryOptions.onUserMessage?.(content, options);
+    },
     sendMessage(message: Parameters<ExtensionAPI["sendMessage"]>[0], options?: Parameters<ExtensionAPI["sendMessage"]>[1]) {
       if (typeof message.content !== "string") throw new Error("Test adapter only supports string custom messages");
       customMessages.push({ message: { content: message.content }, options });
+      factoryOptions.onMessage?.(message, options);
     },
     exec: async () => ({ stdout: "", stderr: "", code: 0, killed: false, truncated: false }),
     events: eventBus,
@@ -85,7 +98,7 @@ export function createTestPi(): TestPi {
     getPendingNamespaces: () => [],
     getSettings: () => unsupported("getSettings"),
     setActiveTools: () => unsupported("setActiveTools"),
-    getCommands: () => [],
+    getCommands: () => factoryOptions.getCommands?.() ?? [],
     getThinkingLevel: () => unsupported("getThinkingLevel"),
     setThinkingLevel: () => unsupported("setThinkingLevel"),
     registerProvider: () => unsupported("registerProvider"),
@@ -97,7 +110,7 @@ export function createTestPi(): TestPi {
     unregisterVirtualModel: () => unsupported("unregisterVirtualModel"),
   };
 
-  return { api: api as ExtensionAPI, commands, commandDefinitions, tools, handlers, userMessages, customMessages, emittedEvents, modelChanges };
+  return { api: api as ExtensionAPI, commands, commandDefinitions, tools, toolDefinitions, handlers, userMessages, customMessages, emittedEvents, modelChanges };
 }
 
 export function createCommandContext(root: string, inputAnswer?: string): {
