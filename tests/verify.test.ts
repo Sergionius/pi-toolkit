@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import test from "node:test";
 
 const root = resolve(import.meta.dirname, "..");
-const read = (path) => readFile(join(root, path), "utf8");
+const read = (path: string): Promise<string> => readFile(join(root, path), "utf8");
 
 test("verify prompt delegates the optional scenario to the verify skill", async () => {
   const prompt = await read("prompts/verify.md");
@@ -57,7 +57,12 @@ test("verify skill defines observable verification for supported project types",
 });
 
 test("verify resources are included by the package manifest and documented", async () => {
-  const manifest = JSON.parse(await read("package.json"));
+  const manifest = JSON.parse(await read("package.json")) as {
+    pi: {
+      prompts: string[];
+      skills: string[];
+    };
+  };
   assert.deepEqual(manifest.pi.prompts, ["./prompts"]);
   assert.deepEqual(manifest.pi.skills, ["./skills"]);
   assert.equal(existsSync(join(root, "prompts/verify.md")), true);
