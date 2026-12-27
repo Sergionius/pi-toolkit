@@ -1,15 +1,12 @@
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import test from "node:test";
-import { createJiti } from "jiti";
-
-const root = new URL("..", import.meta.url).pathname;
-const jiti = createJiti(import.meta.url);
-const report = await jiti.import(join(root, "extensions/insights/report.ts"));
+import { join } from "node:path";
+import * as report from "../extensions/insights/report.ts";
+import type { InsightsSummary } from "../extensions/insights/aggregate.ts";
 const now = Date.parse("2026-01-08T12:00:00Z");
-function summary(overrides = {}) {
+function summary(overrides: Partial<InsightsSummary> = {}): InsightsSummary {
   return {
     period: { since: now - 86400000, until: now, days: 1 },
     totals: { count: 2, messages: 1, toolCalls: 1, errors: 1, tokens: 10, cost: 0, costKnown: true, sessions: 1, projects: 1 },

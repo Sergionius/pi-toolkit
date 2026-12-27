@@ -1,24 +1,13 @@
 import assert from "node:assert/strict";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
-import { createJiti } from "jiti";
-
-const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const jiti = createJiti(import.meta.url);
-const zaiStatus = await jiti.import(resolve(root, "extensions/zai-status.ts"));
-
-const { parseQuota, formatQuota, formatReset, fetchQuota, readZaiKey, readZaiCredential } = zaiStatus;
+import { parseQuota, formatQuota, formatReset, fetchQuota, readZaiKey, readZaiCredential } from "../extensions/zai-status.ts";
 
 const now = 1_700_000_000_000;
 const resetAt = now + 7_500_000; // 2 h 5 min ahead
-const fakeResponse = (status, body) => ({
-  ok: status >= 200 && status < 300,
-  status,
-  text: async () => (typeof body === "string" ? body : JSON.stringify(body)),
-});
+const fakeResponse = (status: number, body: unknown): Response => new Response(typeof body === "string" ? body : JSON.stringify(body), { status });
 
 test("parseQuota maps known windows and skips unknown units", () => {
   const payload = {
@@ -76,24 +65,26 @@ test("formatQuota flags a reached limit and tolerates missing reset times", () =
 });
 
 test("fetchQuota sends the Bearer key in the header, never in errors", async () => {
-  const calls = [];
-  const doFetch = async (url, options) => {
+  const calls: Array<{ url: RequestInfo | URL; options?: RequestInit }> = [];
+  const doFetch = async (url: RequestInfo | URL, options?: RequestInit): Promise<Response> => {
     calls.push({ url, options });
     return fakeResponse(200, { code: 200, success: true, data: { level: "lite", limits: [{ unit: 3, percentage: 47, usage: 2000, currentValue: 940 }] } });
   };
   const quota = await fetchQuota("fake-key", "https://api.z.ai/test", doFetch);
   assert.equal(quota.level, "lite");
-  assert.equal(calls[0].url, "https://api.z.ai/test");
-  assert.equal(calls[0].options.headers.Authorization, "Bearer fake-key");
-  assert.equal(calls[0].options.headers.Accept, "application/json");
+  const firstCall = calls[0];
+  assert.ok(firstCall);
+  assert.equal(firstCall.url, "https://api.z.ai/test");
+  assert.equal(new Headers(firstCall.options?.headers).get("Authorization"), "Bearer fake-key");
+  assert.equal(new Headers(firstCall.options?.headers).get("Accept"), "application/json");
 
   await assert.rejects(fetchQuota("fake-key", "u", async () => fakeResponse(200, { code: 429, success: false, msg: "rate limited" })),
-    (error) => error.message.includes("rate limited") && !error.message.includes("fake-key"));
+    (error: unknown) => error instanceof Error && error.message.includes("rate limited") && !error.message.includes("fake-key"));
 
   await assert.rejects(fetchQuota("fake-key", "u", async () => fakeResponse(500, "boom")),
-    (error) => error.message.includes("HTTP 500") && !error.message.includes("fake-key"));
+    (error: unknown) => error instanceof Error && error.message.includes("HTTP 500") && !error.message.includes("fake-key"));
   await assert.rejects(fetchQuota("fake-key", "u", async () => { throw new Error("network down"); }),
-    (error) => error.message.includes("не выполнен") && error.message.includes("network down") && !error.message.includes("fake-key"));
+    (error: unknown) => error instanceof Error && error.message.includes("не выполнен") && error.message.includes("network down") && !error.message.includes("fake-key"));
   await assert.rejects(fetchQuota("fake-key", "u", async () => fakeResponse(200, "not json")), /невалидный JSON/);
 });
 

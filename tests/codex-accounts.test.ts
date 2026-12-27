@@ -1,18 +1,16 @@
 import assert from "node:assert/strict";
 import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
-import { createJiti } from "jiti";
+import * as authModule from "../extensions/lib/codex-auth.ts";
+import extension from "../extensions/codex-accounts.ts";
+import { asCommandContext, createTestPi } from "./helpers/pi.ts";
+import type { CodexAccountPaths, CodexOAuthCredential } from "../extensions/lib/codex-auth.ts";
 
-const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const jiti = createJiti(import.meta.url);
-const authModule = await jiti.import(join(root, "extensions", "lib", "codex-auth.ts"));
-
-function credential(accountId, marker, expires = Date.now() + 3_600_000) {
+function credential(accountId: string, marker: string, expires = Date.now() + 3_600_000): CodexOAuthCredential {
   return {
-    type: "oauth",
+    type: "oauth" as const,
     access: `fixture-access-${marker}`,
     refresh: `fixture-refresh-${marker}`,
     expires,
@@ -20,7 +18,12 @@ function credential(accountId, marker, expires = Date.now() + 3_600_000) {
   };
 }
 
-async function writeAuth(paths, codexCredential, extra = { type: "api_key", key: "fixture-other-provider" }) {
+function record(value: unknown): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("expected object");
+  return value as Record<string, unknown>;
+}
+
+async function writeAuth(paths: CodexAccountPaths, codexCredential: CodexOAuthCredential, extra: { type: string; key: string } = { type: "api_key", key: "fixture-other-provider" }): Promise<void> {
   await writeFile(paths.authPath, `${JSON.stringify({ anthropic: extra, "openai-codex": codexCredential }, null, 2)}\n`, {
     encoding: "utf8",
     mode: 0o600,
@@ -53,7 +56,7 @@ test("Codex profiles save, sync refreshed credentials, switch safely, and roll b
     const switched = await authModule.switchCodexProfile("primary", { paths });
     assert.deepEqual(switched, { changed: true, profile: "primary" });
 
-    const authAfterSwitch = JSON.parse(await readFile(paths.authPath, "utf8"));
+    const authAfterSwitch = record(JSON.parse(await readFile(paths.authPath, "utf8")));
     assert.deepEqual(authAfterSwitch["openai-codex"], primary);
     assert.deepEqual(authAfterSwitch.anthropic, { type: "api_key", key: "fixture-other-provider" });
     assert.equal((await stat(paths.authPath)).mode & 0o777, 0o600);
@@ -73,7 +76,7 @@ test("Codex profiles save, sync refreshed credentials, switch safely, and roll b
       }),
       /auth\.json restored/,
     );
-    const authAfterRollback = JSON.parse(await readFile(paths.authPath, "utf8"));
+    const authAfterRollback = record(JSON.parse(await readFile(paths.authPath, "utf8")));
     assert.deepEqual(authAfterRollback["openai-codex"], primary);
 
     const mismatched = credential("account-untracked", "untracked");
@@ -115,30 +118,31 @@ test("account commands redact tokens and removal requires confirmation", async (
     await writeAuth(paths, credential("account-command", "command-secret"));
     await authModule.saveCurrentCodexProfile("primary", paths);
 
-    const commands = new Map();
-    const imported = await jiti.import(join(root, "extensions", "codex-accounts.ts"));
-    imported.default({
-      registerCommand(name, definition) { commands.set(name, definition); },
-      on() {},
-    });
+    const pi = createTestPi();
+    extension(pi.api);
+    const commands = pi.commandDefinitions;
 
-    const notifications = [];
-    const context = {
+    const notifications: Array<{ message: string; level: string }> = [];
+    const context = asCommandContext({
       ui: {
-        notify(message, level) { notifications.push({ message, level }); },
+        notify(message: string, level?: "info" | "warning" | "error") { notifications.push({ message, level: level ?? "info" }); },
         confirm: async () => false,
       },
-    };
-    await commands.get("codex-account-list").handler("", context);
+    });
+    const listCommand = commands.get("codex-account-list");
+    assert.ok(listCommand);
+    await listCommand.handler("", context);
     const output = notifications.map(({ message }) => message).join("\n");
     assert.match(output, /primary/);
     assert.doesNotMatch(output, /fixture-access|fixture-refresh|command-secret/);
 
-    await commands.get("codex-account-remove").handler("primary", context);
+    const removeCommand = commands.get("codex-account-remove");
+    assert.ok(removeCommand);
+    await removeCommand.handler("primary", context);
     assert.ok((await authModule.readCodexAccountsVault(paths)).profiles.primary, "cancelled removal must keep profile");
 
     context.ui.confirm = async () => true;
-    await commands.get("codex-account-remove").handler("primary", context);
+    await removeCommand.handler("primary", context);
     assert.equal((await authModule.readCodexAccountsVault(paths)).profiles.primary, undefined);
   } finally {
     if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
@@ -159,31 +163,32 @@ test("switch command waits, confirms, and requests shutdown after changing accou
     await writeAuth(paths, credential("account-secondary", "switch-secondary"));
     await authModule.saveCurrentCodexProfile("secondary", paths);
 
-    const commands = new Map();
-    const imported = await jiti.import(join(root, "extensions", "codex-accounts.ts"));
-    imported.default({
-      registerCommand(name, definition) { commands.set(name, definition); },
-      on() {},
-    });
+    const pi = createTestPi();
+    extension(pi.api);
+    const commands = pi.commandDefinitions;
 
     let waited = false;
     let confirmed = false;
     let shutdown = false;
-    const notifications = [];
-    await commands.get("codex-account-switch").handler("primary", {
+    const notifications: Array<{ message: string; level: string }> = [];
+    const switchCommand = commands.get("codex-account-switch");
+    assert.ok(switchCommand);
+    await switchCommand.handler("primary", asCommandContext({
       waitForIdle: async () => { waited = true; },
       shutdown: () => { shutdown = true; },
       ui: {
         confirm: async () => { confirmed = true; return true; },
         select: async () => undefined,
-        notify: (message, level) => notifications.push({ message, level }),
+        notify: (message: string, level?: "info" | "warning" | "error") => notifications.push({ message, level: level ?? "info" }),
       },
-    });
+    }));
 
     assert.equal(waited, true);
     assert.equal(confirmed, true);
     assert.equal(shutdown, true);
-    assert.match(notifications.at(-1).message, /switched to 'primary'/);
+    const lastNotification = notifications.at(-1);
+    assert.ok(lastNotification);
+    assert.match(lastNotification.message, /switched to 'primary'/);
     assert.equal((await authModule.readCurrentCodexCredential(paths)).accountId, "account-primary");
   } finally {
     if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;

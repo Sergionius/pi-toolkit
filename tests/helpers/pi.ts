@@ -1,6 +1,7 @@
 import type {
   ExtensionAPI,
   ExtensionCommandContext,
+  ExtensionToolContext,
   ExtensionContext,
   ExtensionEvent,
   ExtensionFactory,
@@ -147,6 +148,10 @@ export function createCommandContext(root: string, inputAnswer?: string): {
 
 export function asCommandContext(value: unknown): ExtensionCommandContext {
   return value as ExtensionCommandContext;
+}
+
+export function asToolContext(value: unknown): ExtensionToolContext {
+  return value as ExtensionToolContext;
 }
 
 export async function registerExtensions(pi: TestPi, factories: readonly ExtensionFactory[]): Promise<void> {
