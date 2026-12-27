@@ -6,9 +6,17 @@
 git clone https://github.com/Sergionius/pi-toolkit.git
 cd pi-toolkit
 npm ci
-npm test
+npm run check
 npm audit --omit=dev --audit-level=moderate
 ```
+
+`npm run check` runs the strict TypeScript check, ESLint, and the complete test suite. To run one test file directly:
+
+```bash
+node --import tsx --test tests/<name>.test.ts
+```
+
+Project TypeScript is strict. Do not add explicit or implicit `any`, TypeScript suppression directives (`@ts-nocheck`, `@ts-ignore`, or `@ts-expect-error`), or double type assertions through `unknown` to mask incompatible types. Use the actual contract, runtime validation, or a checked narrowing instead.
 
 Node.js 22.19 or newer is required. Some integration tests use Bash and Python 3. Pi is required to try extensions interactively; individual workflows may also need Orca, Claude Code, CDT, Flutter, or VS Code. You do not need those integrations to work on unrelated extensions.
 

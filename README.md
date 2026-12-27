@@ -11,6 +11,8 @@ pi install npm:@sergionius/pi-toolkit
 
 Requires Pi, Node.js 22.19 or newer, and Git (for the Git source). Installing a Pi package executes its extension code — only install a package whose source you trust. Run `/reload` after installing or updating.
 
+For development, install dependencies with `npm ci`, then run `npm run check` for strict typechecking, linting, and the full test suite. See [Contributing](CONTRIBUTING.md) for local checks and running an individual test.
+
 ## Find a command
 
 Run `/toolkit` (or its alias `/help`) inside Pi: it opens a searchable, grouped palette of every pi-toolkit command your configuration currently enables. Type what you want to do — knowing the exact command name is not required:
