@@ -212,7 +212,9 @@ export default function (pi: ExtensionAPI) {
       safeNotify(`/later #${task.id} dispatched: ${previewPayload(task.payload)}`, "info");
       if (/^\/compact(?:\s|$)/.test(task.payload)) {
         compacting = true;
-        context!.compact({ customInstructions: task.payload.slice("/compact".length).trim() || undefined, onComplete: () => { compacting = false; }, onError: (error) => { compacting = false; safeNotify(error.message, "error"); } });
+        const currentContext = context;
+        if (!currentContext) throw new Error("Pi context is unavailable");
+        currentContext.compact({ customInstructions: task.payload.slice("/compact".length).trim() || undefined, onComplete: () => { compacting = false; }, onError: (error) => { compacting = false; safeNotify(error.message, "error"); } });
       } else sendLaterPayload(pi, task.payload);
     } catch (error) { compacting = false; safeNotify(`/later #${task.id} failed: ${String(error)}`, "error"); }
     finally { updateStatus(); }

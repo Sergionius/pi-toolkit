@@ -41,7 +41,7 @@ export async function recordUsageEvent(input: Omit<UsageEvent, "id" | "timestamp
   if (!enabled || process.env.PI_INSIGHTS_DISABLED === "1") return;
   const event: UsageEvent = {
     id: input.id || randomUUID(),
-    timestamp: Number.isFinite(input.timestamp) ? input.timestamp! : Date.now(),
+    timestamp: typeof input.timestamp === "number" && Number.isFinite(input.timestamp) ? input.timestamp : Date.now(),
     project: usageProjectId(input.project),
     name: input.name,
     kind: input.kind,

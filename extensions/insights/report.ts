@@ -7,7 +7,10 @@ import { buildRecommendations, type FeedbackRule } from "./recommendations.ts";
 export type ReportResult = { path: string; html: string; feedbackRules: number };
 
 function escapeHtml(value: unknown): string {
-  return String(value ?? "").replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[character]!));
+  return String(value ?? "").replace(/[&<>"']/g, (character) => {
+    const replacement = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[character];
+    return replacement ?? character;
+  });
 }
 function number(value: number): string { return new Intl.NumberFormat("en-US").format(value); }
 function cost(value: number | null, known: boolean): string { return known && value !== null ? `$${value.toFixed(4)}` : "Unknown"; }

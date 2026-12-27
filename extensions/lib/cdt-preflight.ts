@@ -162,9 +162,11 @@ export async function listCdtPipelines(cwd: string, runner: CdtRunner = runComma
   const result = await runner({ command: "cdt", args: ["pipeline", "list"], cwd });
   if (result.code !== 0) throw new Error(`cdt pipeline list failed: ${result.stderr.trim() || result.stdout.trim()}`);
   try {
-    const parsed = JSON.parse(result.stdout);
+    const parsed: unknown = JSON.parse(result.stdout);
     if (Array.isArray(parsed)) return parsed.map(String).filter(Boolean);
-    if (Array.isArray(parsed?.pipelines)) return parsed.pipelines.map(String).filter(Boolean);
+    if (typeof parsed === "object" && parsed !== null && "pipelines" in parsed && Array.isArray(parsed.pipelines)) {
+      return parsed.pipelines.map(String).filter(Boolean);
+    }
   } catch { /* CDT versions may return one pipeline per line. */ }
   return result.stdout.split("\n").map((line) => line.trim()).filter(Boolean);
 }

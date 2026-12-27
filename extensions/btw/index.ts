@@ -114,7 +114,13 @@ export default function (pi: ExtensionAPI) {
                 return;
               }
               if (action.type === "open") { dialog = store.get(action.id); overlay.setDialog(dialog); return; }
-              if (action.type === "new") { dialog = store.create(action.question); overlay.setDialog(dialog); void request(dialog, dialog.turns[0]!); return; }
+              if (action.type === "new") {
+                dialog = store.create(action.question);
+                overlay.setDialog(dialog);
+                const firstTurn = dialog.turns[0];
+                if (firstTurn) void request(dialog, firstTurn);
+                return;
+              }
               if (action.type === "followup" && dialog) {
                 const turn: BtwTurn = { question: action.question, state: "queued" };
                 dialog.turns.push(turn);

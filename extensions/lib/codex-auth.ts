@@ -131,7 +131,7 @@ async function readJsonObject(path: string, label: string): Promise<JsonObject> 
     throw error;
   }
   try {
-    const parsed = JSON.parse(raw);
+    const parsed: unknown = JSON.parse(raw);
     if (!isObject(parsed)) throw new Error("root must be an object");
     return parsed;
   } catch (error) {

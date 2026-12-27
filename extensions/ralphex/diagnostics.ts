@@ -7,7 +7,7 @@ export function redactDiagnostic(text: string, depth = 0): string {
   }
   if (depth < 12) {
     try {
-      const parsed = JSON.parse(text);
+      const parsed: unknown = JSON.parse(text);
       if (parsed !== null && (typeof parsed === "object" || typeof parsed === "string")) {
         return JSON.stringify(redactValue(parsed, depth + 1));
       }

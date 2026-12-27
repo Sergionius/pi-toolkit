@@ -470,7 +470,10 @@ export function buildAvailableCatalog(commands: readonly SlashCommandInfo[]): To
   }
   // When only an alias of a card is installed, card.name already holds that alias,
   // so every card always exposes an invocation name that actually exists.
-  return toolkitCatalog.filter((entry) => cards.has(entry)).map((entry) => cards.get(entry)!);
+  return toolkitCatalog.flatMap((entry) => {
+    const card = cards.get(entry);
+    return card ? [card] : [];
+  });
 }
 
 const nameSearchText = (command: ToolkitCommand): string[] => [command.entry.name, command.name, ...command.aliases];

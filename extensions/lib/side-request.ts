@@ -36,7 +36,7 @@ function resolveModel(ctx: SideRequestContext, requested?: string): Model<Api> {
     return model;
   }
   if (!ctx.model) throw new Error("No current model is available for the independent request");
-  return ctx.model;
+  return ctx.model as Model<Api>;
 }
 
 function assistantText(message: AssistantMessage): string {

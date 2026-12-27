@@ -19,6 +19,7 @@
   "include": [
     "extensions/**/*.ts",
     "tests/**/*.ts",
+    "eslint.config.ts",
     "*.config.ts",
     "*.config.mts",
     "*.config.cts"

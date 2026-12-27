@@ -50,8 +50,8 @@ function parseShipArgs(raw: string): ShipChoice | "menu" | "invalid" {
     ids.push(token);
   }
   if (test) return { mode: mode ?? "pr", test: true, deliver: first === "pr", ids, pipeline };
-  if (ids.length || pipeline) return "invalid";
-  return { mode: mode!, test: false, deliver: false, ids: [], pipeline: undefined };
+  if (ids.length || pipeline || !mode) return "invalid";
+  return { mode, test: false, deliver: false, ids: [], pipeline: undefined };
 }
 
 async function chooseMode(ctx: ShipContext): Promise<ShipChoice | undefined> {

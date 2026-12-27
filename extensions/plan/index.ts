@@ -158,11 +158,13 @@ async function sendPrompt(pi: ExtensionAPI, ctx: ExtensionCommandContext, prompt
 
 function assistantTextFromAgentEnd(event: unknown): string | undefined {
   if (typeof event !== "object" || event === null || !("messages" in event) || !Array.isArray(event.messages)) return undefined;
-  return event.messages
+  const messages: unknown[] = event.messages;
+  return messages
     .filter((message): message is { role: string; content: unknown } => typeof message === "object" && message !== null && "role" in message && message.role === "assistant" && "content" in message)
     .map((message) => {
       if (!Array.isArray(message.content)) return String(message.content ?? "");
-      return message.content
+      const parts: unknown[] = message.content;
+      return parts
         .filter((part): part is { type: "text"; text: string } => typeof part === "object" && part !== null && "type" in part && part.type === "text" && "text" in part && typeof part.text === "string")
         .map((part) => part.text)
         .join("\n");

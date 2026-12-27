@@ -141,7 +141,8 @@ export async function restorePlan(ctx: Pick<ExtensionContext, "cwd" | "sessionMa
   for (const file of finalCheck.files) {
     try {
       const current = await currentSnapshot(ctx.cwd, file.path);
-      if (!current.supported || current.exists !== file.expected!.exists || current.sha256 !== file.expected!.sha256 || current.mode !== file.expected!.mode) {
+      const expected = file.expected;
+      if (!expected || !current.supported || current.exists !== expected.exists || current.sha256 !== expected.sha256 || current.mode !== expected.mode) {
         throw new Error("file changed during restore");
       }
       await applyFile(ctx.cwd, file, targetContent.get(file.path));
@@ -160,7 +161,12 @@ export async function restorePlan(ctx: Pick<ExtensionContext, "cwd" | "sessionMa
   }
   if (!problems.length) {
     // Expect the state we wrote, never a later manual edit read from disk.
-    undo.expected = Object.fromEntries(finalCheck.files.map(file => [file.path, file.target!]));
+    const expectedFiles: Record<string, CheckpointFile> = {};
+    for (const file of finalCheck.files) {
+      if (!file.target) throw new Error(`Missing restore target for ${file.path}`);
+      expectedFiles[file.path] = file.target;
+    }
+    undo.expected = expectedFiles;
     undo.undoOf = plan.checkpoint.id;
     await writeCheckpoint(restoreStorage, undo);
   }

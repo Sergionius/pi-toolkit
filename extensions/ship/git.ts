@@ -96,13 +96,18 @@ export async function inspectRepository(cwd: string, exec: Exec): Promise<Reposi
     digest.update(await success(exec, root, ["ls-files", "--stage", "-z"]));
     for (const change of changes) {
       const path = join(root, change.path);
-      const stat = await lstat(path).catch(error => { if (error.code !== "ENOENT") throw error; });
+      const stat = await lstat(path).catch((error: unknown) => {
+        if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") throw error;
+      });
       if (!stat) { digest.update("absent"); continue; }
       digest.update(`${stat.mode}:`);
       if (stat.isSymbolicLink()) digest.update(await readlink(path));
       else if (stat.isFile()) {
         const content = createHash("sha256");
-        for await (const chunk of createReadStream(path)) content.update(chunk);
+        for await (const chunk of createReadStream(path)) {
+          if (typeof chunk === "string" || Buffer.isBuffer(chunk)) content.update(chunk);
+          else throw new Error(`Unexpected binary chunk while reading ${change.path}`);
+        }
         digest.update(content.digest());
       } else throw new Error(`Cannot safely preview ${change.path}`);
     }

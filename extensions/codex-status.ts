@@ -66,10 +66,14 @@ export async function codexRequest(script: string, env: NodeJS.ProcessEnv, runne
   return result.stdout;
 }
 
+function isUsage(value: unknown): value is Usage {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 export function parseUsage(text: string): Usage {
   try {
-    const parsed = JSON.parse(text);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error();
+    const parsed: unknown = JSON.parse(text);
+    if (!isUsage(parsed)) throw new Error();
     return parsed;
   } catch { throw new Error("Codex usage returned invalid JSON"); }
 }

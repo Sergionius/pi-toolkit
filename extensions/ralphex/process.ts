@@ -29,6 +29,14 @@ export type WorkerOptions = {
   invocation?: { command: string; args: string[] };
 };
 
+type JsonRecord = Record<string, unknown>;
+
+function asRecord(value: unknown): JsonRecord | undefined {
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? value as JsonRecord : undefined;
+}
+
+function textValue(value: unknown): string { return typeof value === "string" ? value : ""; }
+
 export function taskFailures(result: ProcessResult, unchecked: number | undefined, before: string, after: string, dirty: string[]): string[] {
   return [
     unchecked === undefined ? "task section missing" : unchecked > 0 ? `unclosed checkboxes: ${unchecked}` : "",
@@ -45,16 +53,29 @@ function lastFailedToolOutput(stdout: string): string | undefined {
   for (const line of stdout.split("\n")) {
     if (!line.includes('"type":"tool_execution_') && !line.includes('"type":"tool_use"')) continue;
     try {
-      const event = JSON.parse(line);
-      if (event.type === "tool_execution_start") {
-        commands.set(String(event.toolCallId), String(event.args?.command ?? ""));
-      } else if (event.type === "tool_execution_end" && event.isError) {
-        const output = (event.result?.content ?? []).filter((part: { type?: string }) => part.type === "text")
-          .map((part: { text?: string }) => part.text ?? "").join("\n");
-        if (output) last = `${commands.get(String(event.toolCallId)) ?? ""}\n${output.slice(-3000)}`.trim();
-      } else if (event.type === "tool_use" && event.part?.type === "tool" && event.part.state?.status === "error") {
-        const output = String(event.part.state.output ?? event.part.state.error ?? "").slice(-3000);
-        if (output) last = `${String(event.part.tool ?? "")} ${String(event.part.state.input?.command ?? "")}\n${output}`.trim();
+      const event = asRecord(JSON.parse(line));
+      if (!event) continue;
+      const type = textValue(event.type);
+      const toolCallId = textValue(event.toolCallId);
+      if (type === "tool_execution_start") {
+        const args = asRecord(event.args);
+        commands.set(toolCallId, textValue(args?.command));
+      } else if (type === "tool_execution_end" && event.isError === true) {
+        const result = asRecord(event.result);
+        const content = result?.content;
+        const output = (Array.isArray(content) ? content : [])
+          .map(asRecord)
+          .filter((part): part is JsonRecord => part !== undefined && part.type === "text")
+          .map((part) => textValue(part.text)).join("\n");
+        if (output) last = `${commands.get(toolCallId) ?? ""}\n${output.slice(-3000)}`.trim();
+      } else {
+        const part = asRecord(event.part);
+        const state = asRecord(part?.state);
+        const input = asRecord(state?.input);
+        if (type === "tool_use" && part?.type === "tool" && state?.status === "error") {
+          const output = textValue(state.output || state.error).slice(-3000);
+          if (output) last = `${textValue(part.tool)} ${textValue(input?.command)}\n${output}`.trim();
+        }
       }
     } catch { /* An incomplete event is not a diagnostic. */ }
   }
@@ -173,7 +194,10 @@ async function runEventWorker(options: {
     const consume = (line: string) => {
       if (!line.trim()) return;
       try {
-        options.onEvent(JSON.parse(line), activeTools);
+        const parsed: unknown = JSON.parse(line);
+        if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+          options.onEvent(parsed as WorkerEvent, activeTools);
+        }
       } catch {
         // Keep malformed/non-event output in stdout for diagnostics.
       }
@@ -183,14 +207,14 @@ async function runEventWorker(options: {
     child.stderr.setEncoding("utf8");
     child.stdout.on("data", (chunk) => {
       lastActivity = Date.now();
-      const text = chunk.toString();
+      const text = typeof chunk === "string" ? chunk : String(chunk);
       stdout += text;
       buffer += text;
       const lines = buffer.split("\n");
       buffer = lines.pop() ?? "";
       for (const line of lines) consume(line);
     });
-    child.stderr.on("data", (chunk) => { lastActivity = Date.now(); stderr += chunk.toString(); });
+    child.stderr.on("data", (chunk) => { lastActivity = Date.now(); stderr += typeof chunk === "string" ? chunk : String(chunk); });
     child.on("error", (error) => {
       terminalError = error.message;
       stderr += `${error.message}\n`;
@@ -356,8 +380,8 @@ export async function runCommand(options: {
       tree.stop();
     }, options.timeoutMs) : undefined;
 
-    child.stdout?.on("data", (chunk) => { stdout += chunk.toString(); });
-    child.stderr?.on("data", (chunk) => { stderr += chunk.toString(); });
+    child.stdout?.on("data", (chunk) => { stdout += typeof chunk === "string" ? chunk : String(chunk); });
+    child.stderr?.on("data", (chunk) => { stderr += typeof chunk === "string" ? chunk : String(chunk); });
     child.on("error", (error) => { stderr += `${error.message}\n`; finish(1); });
     child.on("close", (code) => finish(code ?? 1));
     if (options.stdin !== undefined) {

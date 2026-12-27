@@ -492,8 +492,8 @@ function parseQuestion(text: string): string | undefined {
   const payload = text.match(QUESTION_PATTERN)?.[1]?.trim();
   if (!payload) return undefined;
   try {
-    const parsed = JSON.parse(payload);
-    return typeof parsed.question === "string" ? parsed.question.trim() : undefined;
+    const parsed: unknown = JSON.parse(payload);
+    return typeof parsed === "object" && parsed !== null && "question" in parsed && typeof parsed.question === "string" ? parsed.question.trim() : undefined;
   } catch {
     return payload;
   }
@@ -503,8 +503,9 @@ export function parseTaskBlocker(text: string): { reason: string; proposal: stri
   const payload = text.match(TASK_BLOCKED_PATTERN)?.[1]?.trim();
   if (!payload) return undefined;
   try {
-    const parsed = JSON.parse(payload);
-    if (typeof parsed.reason !== "string" || !parsed.reason.trim()
+    const parsed: unknown = JSON.parse(payload);
+    if (typeof parsed !== "object" || parsed === null || !("reason" in parsed) || !("proposal" in parsed)
+      || typeof parsed.reason !== "string" || !parsed.reason.trim()
       || typeof parsed.proposal !== "string" || !parsed.proposal.trim()) return undefined;
     return { reason: parsed.reason.trim(), proposal: parsed.proposal.trim() };
   } catch {
@@ -780,7 +781,8 @@ function parseGeneratedPlan(output: string): string {
   const blocked = output.match(PLAN_BLOCKED_PATTERN)?.[1]?.trim();
   if (blocked) {
     try {
-      const reason = JSON.parse(blocked)?.reason;
+      const parsed: unknown = JSON.parse(blocked);
+      const reason = typeof parsed === "object" && parsed !== null && "reason" in parsed && typeof parsed.reason === "string" ? parsed.reason : undefined;
       throw new Error(`planning blocked: ${reason || blocked}`);
     } catch (error) {
       if (error instanceof SyntaxError) throw new Error(`planning blocked: ${blocked}`);

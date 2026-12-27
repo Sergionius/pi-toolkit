@@ -80,7 +80,7 @@ export function aggregateInsights(data: CollectedData): InsightsSummary {
 }
 
 export function renderInsights(summary: InsightsSummary): string {
-  const cost = summary.totals.costKnown ? `$${summary.totals.cost!.toFixed(4)}` : "unknown";
+  const cost = summary.totals.costKnown && summary.totals.cost !== null ? `$${summary.totals.cost.toFixed(4)}` : "unknown";
   const lines = [
     `Insights · last ${summary.period.days} days`,
     `Messages: ${summary.totals.messages} · Tool calls: ${summary.totals.toolCalls} · Errors: ${summary.totals.errors}`,

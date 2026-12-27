@@ -116,9 +116,11 @@ export class RewindTracker {
       }
       await this.bindCurrentUser(ctx);
       await this.bindPath(ctx, event);
-      if (event.toolName === "bash") await markCheckpointIncomplete(storageFor(this.options), this.task!.checkpoint, "bash may modify files; affected paths are not attributable");
+      const task = this.task;
+      if (!task) return;
+      if (event.toolName === "bash") await markCheckpointIncomplete(storageFor(this.options), task.checkpoint, "bash may modify files; affected paths are not attributable");
       else if (!WRITE_TOOLS.has(event.toolName) && !READ_ONLY_TOOLS.has(event.toolName)) {
-        await markCheckpointIncomplete(storageFor(this.options), this.task!.checkpoint, `${event.toolName} may modify files; affected paths are unknown`);
+        await markCheckpointIncomplete(storageFor(this.options), task.checkpoint, `${event.toolName} may modify files; affected paths are unknown`);
       }
     });
   }
@@ -126,12 +128,13 @@ export class RewindTracker {
   private async bindPath(ctx: ExtensionContext, event: TrackingEvent): Promise<void> {
     let path: string | undefined;
     try { path = toolPath(ctx, event); } catch (error) {
-      await markCheckpointIncomplete(storageFor(this.options), this.task!.checkpoint, `unsupported tool path: ${error instanceof Error ? error.message : String(error)}`);
+      const task = this.task;
+      if (task) await markCheckpointIncomplete(storageFor(this.options), task.checkpoint, `unsupported tool path: ${error instanceof Error ? error.message : String(error)}`);
       return;
     }
-    if (!path) return;
-    this.task!.paths.add(path);
-    await recordOriginalState(storageFor(this.options), this.task!.checkpoint, [path], this.limits);
+    if (!path || !this.task) return;
+    this.task.paths.add(path);
+    await recordOriginalState(storageFor(this.options), this.task.checkpoint, [path], this.limits);
   }
 
   afterTool(ctx: ExtensionContext, event: TrackingEvent): Promise<void> {

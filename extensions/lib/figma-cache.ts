@@ -18,12 +18,17 @@ export async function figmaCache(key: string, root = figmaCacheRoot()) {
   return {
     async current(nodeId: string): Promise<string | undefined> {
       try {
-        const { generation } = JSON.parse(await readFile(pointer, "utf8"));
+        const pointerData: unknown = JSON.parse(await readFile(pointer, "utf8"));
+        if (typeof pointerData !== "object" || pointerData === null || !("generation" in pointerData) || typeof pointerData.generation !== "string") return;
+        const { generation } = pointerData;
         if (!/^export-[a-zA-Z0-9]+$/.test(generation)) return;
         const path = join(directory, generation);
         if ((await lstat(path)).isSymbolicLink()) return;
-        const payload = JSON.parse(await readFile(join(path, "node.json"), "utf8"));
-        if (payload?.nodes?.[nodeId]?.document) return path;
+        const payload: unknown = JSON.parse(await readFile(join(path, "node.json"), "utf8"));
+        if (typeof payload === "object" && payload !== null && "nodes" in payload && typeof payload.nodes === "object" && payload.nodes !== null) {
+          const node: unknown = (payload.nodes as Record<string, unknown>)[nodeId];
+          if (typeof node === "object" && node !== null && "document" in node && Boolean(node.document)) return path;
+        }
       } catch { /* Missing or corrupt cache is a miss. */ }
     },
     async create() { return mkdtemp(join(directory, "export-")); },
