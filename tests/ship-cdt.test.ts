@@ -3,18 +3,17 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { createJiti } from "jiti";
+import * as cdt from "../extensions/ship/cdt.ts";
+import type { CdtRunner } from "../extensions/lib/cdt-preflight.ts";
 
-const jiti = createJiti(import.meta.url);
-const cdt = await jiti.import(new URL("../extensions/ship/cdt.ts", import.meta.url).pathname);
-
-function runnerFor(payloads) {
-  const calls = [];
+function runnerFor(payloads: Record<string, unknown>): { calls: Array<{ command: string; args: string[] }>; runner: CdtRunner } {
+  const calls: Array<{ command: string; args: string[] }> = [];
   return { calls, runner: async (request) => {
     calls.push(request);
     const key = request.args.slice(0, 3).join(" ");
     const value = payloads[key] ?? {};
-    return { code: 0, stdout: typeof value === "string" ? value : JSON.stringify(value), stderr: "" };
+    const stdout = typeof value === "string" ? value : JSON.stringify(value);
+    return { code: 0, stdout, stderr: "", assistantText: stdout };
   } };
 }
 

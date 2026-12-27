@@ -1,16 +1,15 @@
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
-import { createJiti } from "jiti";
+import * as cdt from "../extensions/lib/cdt-preflight.ts";
+import type { CdtRunner } from "../extensions/lib/cdt-preflight.ts";
+import type { ProcessResult } from "../extensions/ralphex/process.ts";
 
-const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const cdt = await createJiti(import.meta.url).import(resolve(root, "extensions/lib/cdt-preflight.ts"));
-const response = (payload, code = 0) => ({ code, stdout: typeof payload === "string" ? payload : JSON.stringify(payload), stderr: "", assistantText: "" });
+const response = (payload: unknown, code = 0): ProcessResult => ({ code, stdout: typeof payload === "string" ? payload : JSON.stringify(payload), stderr: "", assistantText: "" });
 
-function fakeRunner(calls, data = {}) {
+function fakeRunner(calls: string[], data: Record<string, unknown> = {}): CdtRunner {
   return async ({ args }) => {
     calls.push(args.join(" "));
     const command = args.join(" ");
@@ -26,7 +25,7 @@ test("inspectCdtPipeline returns a structured, factual pipeline description", as
   const cwd = await mkdtemp(join(tmpdir(), "cdt-preflight-"));
   try {
     await writeFile(join(cwd, "cdt.yaml"), "pipelines: {}\n");
-    const calls = [];
+    const calls: string[] = [];
     const analysis = await cdt.inspectCdtPipeline({ cwd, pipeline: "test", runner: fakeRunner(calls) });
     assert.deepEqual(calls, ["pipeline list", "pipeline inspect test --json", "pipeline plan test --json", "pipeline preflight test --json"]);
     assert.equal(analysis.pipeline, "test");

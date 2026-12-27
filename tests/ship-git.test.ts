@@ -1,9 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createJiti } from "jiti";
-
-const jiti = createJiti(import.meta.url);
-const git = await jiti.import(new URL("../extensions/ship/git.ts", import.meta.url).pathname);
+import * as git from "../extensions/ship/git.ts";
 
 test("parses staged, unstaged, and untracked porcelain records", () => {
   const changes = git.parsePorcelainStatus("M  staged.ts\0 M unstaged.ts\0?? new file.ts\0");
@@ -22,14 +19,20 @@ test("sanitizes remotes and creates encoded GitHub and nested GitLab links", () 
 });
 
 test("selectRemote rejects missing and ambiguous choices", () => {
-  const info = { remotes: [{ name: "origin" }, { name: "backup" }] };
+  const info = {
+    root: "/tmp/repo", branch: "feature", changes: [],
+    remotes: [
+      { name: "origin", url: "https://example.com/origin.git", platform: "unknown" as const },
+      { name: "backup", url: "https://example.com/backup.git", platform: "unknown" as const },
+    ],
+  };
   assert.throws(() => git.selectRemote(info), /Multiple Git remotes/);
   assert.throws(() => git.selectRemote(info, "missing"), /not found/);
 });
 
 test("pushBranch uses ordinary non-force git push through the injected executor", async () => {
-  const calls = [];
-  await git.pushBranch({ root: "/tmp/repo", branch: "feature/a", remotes: [], changes: [] }, { name: "origin" }, async (command, args) => {
+  const calls: string[][] = [];
+  await git.pushBranch({ root: "/tmp/repo", branch: "feature/a", remotes: [], changes: [] }, { name: "origin", url: "https://example.com/origin.git", platform: "unknown" }, async (command, args) => {
     calls.push([command, ...args]);
     return { stdout: "", stderr: "", code: 0 };
   });

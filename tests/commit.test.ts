@@ -1,36 +1,10 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
-import { createJiti } from "jiti";
-
-const execFileAsync = promisify(execFile);
-const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const jiti = createJiti(import.meta.url);
-const commitExtension = await jiti.import(join(root, "extensions", "commit.ts"));
-
-async function run(command, args, options = {}) {
-  try {
-    const result = await execFileAsync(command, args, { cwd: options.cwd, encoding: "utf8" });
-    return { stdout: result.stdout, stderr: result.stderr, code: 0 };
-  } catch (error) {
-    return {
-      stdout: error.stdout ?? "",
-      stderr: error.stderr ?? error.message,
-      code: typeof error.code === "number" ? error.code : 1,
-    };
-  }
-}
-
-async function git(cwd, ...args) {
-  const result = await run("git", args, { cwd });
-  assert.equal(result.code, 0, result.stderr);
-  return result.stdout.trim();
-}
+import * as commitExtension from "../extensions/commit.ts";
+import type { Exec } from "../extensions/commit.ts";
+import { createTempRepository, execGit, git, removeTempRepository } from "./helpers/git.ts";
 
 test("getCommitModel requires PI_COMMIT_MODEL", () => {
   assert.equal(commitExtension.getCommitModel({ PI_COMMIT_MODEL: " zai/glm-5.3-flash " }), "zai/glm-5.3-flash");
@@ -46,7 +20,7 @@ test("cleanCommitMessage validates a single Conventional Commit line", () => {
 });
 
 test("commitAllChanges stages the repository root, commits once, and never pushes", async () => {
-  const repository = await mkdtemp(join(tmpdir(), "pi-toolkit-commit-"));
+  const repository = await createTempRepository("pi-toolkit-commit-");
   try {
     await git(repository, "init", "-q");
     await git(repository, "config", "user.name", "Pi Toolkit Test");
@@ -59,13 +33,13 @@ test("commitAllChanges stages the repository root, commits once, and never pushe
     await writeFile(join(repository, "new.txt"), "new\n", "utf8");
     await writeFile(join(repository, "space and\nnewline.txt"), "new\n", "utf8");
     await mkdir(join(repository, "nested"));
-    const commands = [];
-    const recordingExec = async (command, args, options) => {
+    const commands: string[][] = [];
+    const recordingExec: Exec = async (command, args, options) => {
       commands.push([command, ...args]);
-      return run(command, args, options);
+      return execGit(command, args, options);
     };
     let suppliedDiff = "";
-    let preview;
+    let preview: string[] | undefined;
     const result = await commitExtension.commitAllChanges(
       join(repository, "nested"),
       recordingExec,
@@ -88,12 +62,12 @@ test("commitAllChanges stages the repository root, commits once, and never pushe
     assert.equal(await git(repository, "log", "-1", "--pretty=%s"), "feat(test): commit all changes");
     assert.equal(commands.some((command) => command.includes("push")), false);
   } finally {
-    await rm(repository, { recursive: true, force: true });
+    await removeTempRepository(repository);
   }
 });
 
 test("commitAllChanges skips a clean repository without generating a message", async () => {
-  const repository = await mkdtemp(join(tmpdir(), "pi-toolkit-commit-clean-"));
+  const repository = await createTempRepository("pi-toolkit-commit-clean-");
   try {
     await git(repository, "init", "-q");
     await git(repository, "config", "user.name", "Pi Toolkit Test");
@@ -102,11 +76,11 @@ test("commitAllChanges skips a clean repository without generating a message", a
     await git(repository, "add", ".");
     await git(repository, "commit", "-qm", "chore: initial commit");
 
-    const result = await commitExtension.commitAllChanges(repository, run, async () => {
+    const result = await commitExtension.commitAllChanges(repository, execGit, async () => {
       throw new Error("message generator must not run");
     });
     assert.deepEqual(result, { committed: false, reason: "clean" });
   } finally {
-    await rm(repository, { recursive: true, force: true });
+    await removeTempRepository(repository);
   }
 });
