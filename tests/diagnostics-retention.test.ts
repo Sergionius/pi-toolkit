@@ -3,11 +3,9 @@ import test from 'node:test';
 import {mkdtemp,readFile,writeFile,rm,mkdir,symlink,stat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,dirname} from 'node:path';
-import {createJiti} from 'jiti';
-const jiti=createJiti(import.meta.url);
-const {redactValue,redactDiagnostic}=await jiti.import('../extensions/ralphex/diagnostics.ts');
-const {createWorkerLog,pruneWorkerLogs}=await jiti.import('../extensions/ralphex/worker-logs.ts');
-const {workerDiagnostic,taskFailures}=await jiti.import('../extensions/ralphex/process.ts');
+import {redactValue,redactDiagnostic} from '../extensions/ralphex/diagnostics.ts';
+import {createWorkerLog,pruneWorkerLogs} from '../extensions/ralphex/worker-logs.ts';
+import {workerDiagnostic,taskFailures} from '../extensions/ralphex/process.ts';
 
 test('redaction preserves JSON, recursively handles JSON strings and incomplete text',()=>{
   const secret='review-only-secret-123';
@@ -19,7 +17,7 @@ test('redaction preserves JSON, recursively handles JSON strings and incomplete 
   assert.ok(!redactDiagnostic(`{\\"api_key\\":\\"${secret}\\"}`).includes(secret));
   const result={code:0,stdout:'',stderr:'',assistantText:'',workerError:`password=${secret}`};
   const diagnostic=workerDiagnostic(result,taskFailures(result,1,'a','a',[]));
-  assert.equal(diagnostic.match(/worker error:/g).length,1);
+  assert.equal(diagnostic.match(/worker error:/g)?.length ?? 0,1);
   assert.ok(!diagnostic.includes(secret));
 });
 

@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {createJiti} from 'jiti';
 import {execFileSync} from 'node:child_process';
-const {runCommand}=await createJiti(import.meta.url).import('../extensions/ralphex/process.ts');
+import {runCommand} from '../extensions/ralphex/process.ts';
 const opts={command:process.execPath,cwd:process.cwd(),timeoutMs:600,killGraceMs:100};
-function alive(pid){
+function alive(pid: number): boolean {
   try {process.kill(pid,0);}catch{return false;}
   try{return !execFileSync('ps',['-o','stat=','-p',String(pid)],{encoding:'utf8'}).trim().startsWith('Z');}catch{return false;}
 }
-async function waitDead(pid){for(let i=0;i<40&&alive(pid);i++)await new Promise(r=>setTimeout(r,25));assert.equal(alive(pid),false);}
+async function waitDead(pid: number): Promise<void> {for(let i=0;i<40&&alive(pid);i++)await new Promise(r=>setTimeout(r,25));assert.equal(alive(pid),false);}
 test('timeout stays a failure even if TERM handler exits zero',async()=>{
  const result=await runCommand({...opts,args:['-e',`process.on('SIGTERM',()=>process.exit(0));setInterval(()=>{},1000)`]});
  assert.equal(result.code,124);assert.match(result.stderr,/timed out/);

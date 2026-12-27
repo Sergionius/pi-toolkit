@@ -30,6 +30,7 @@ export interface TestPi {
   userMessages: Array<{ message: string; options?: unknown }>;
   customMessages: Array<{ message: { content: string }; options?: unknown }>;
   emittedEvents: Array<{ name: string; payload: unknown }>;
+  eventHandlers: Map<string, (event: unknown) => void>;
   modelChanges: unknown[];
 }
 
@@ -46,10 +47,14 @@ export function createTestPi(factoryOptions: TestPiOptions = {}): TestPi {
   const userMessages: TestPi["userMessages"] = [];
   const customMessages: TestPi["customMessages"] = [];
   const emittedEvents: TestPi["emittedEvents"] = [];
+  const eventHandlers = new Map<string, (event: unknown) => void>();
   const modelChanges: unknown[] = [];
 
   const eventBus: EventBus = {
-    on: () => () => {},
+    on: (name, handler) => {
+      eventHandlers.set(name, (event) => handler(event as never));
+      return () => { eventHandlers.delete(name); };
+    },
     emit: (name, payload) => emittedEvents.push({ name, payload }),
   };
 
@@ -111,7 +116,7 @@ export function createTestPi(factoryOptions: TestPiOptions = {}): TestPi {
     unregisterVirtualModel: () => unsupported("unregisterVirtualModel"),
   };
 
-  return { api: api as ExtensionAPI, commands, commandDefinitions, tools, toolDefinitions, handlers, userMessages, customMessages, emittedEvents, modelChanges };
+  return { api: api as ExtensionAPI, commands, commandDefinitions, tools, toolDefinitions, handlers, userMessages, customMessages, emittedEvents, eventHandlers, modelChanges };
 }
 
 export function createCommandContext(root: string, inputAnswer?: string): {

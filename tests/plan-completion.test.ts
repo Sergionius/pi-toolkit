@@ -1,14 +1,9 @@
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, join } from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
-import { createJiti } from "jiti";
-
-const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const jiti = createJiti(import.meta.url);
-const plan = await jiti.import(join(root, "extensions", "plan", "index.ts"));
+import * as plan from "../extensions/plan/index.ts";
 
 test("plan slug uses English metadata without transliterating localized titles", () => {
   assert.equal(plan.planSlug("# Экран профиля пользователя\n<!-- plan-slug: user-profile-screen -->"), "user-profile-screen");

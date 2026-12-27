@@ -5,15 +5,18 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { createJiti } from "jiti";
+import * as planModule from "../extensions/ralphex/plan.ts";
+import { buildRalphexPlanPrompt } from "../extensions/plan/index.ts";
+import * as modelConfig from "../extensions/ralphex/model-config.ts";
+import * as prompts from "../extensions/ralphex/prompts.ts";
+import * as ralphex from "../extensions/ralphex/index.ts";
+import { asCommandContext, createTestPi } from "./helpers/pi.ts";
+import type { ProcessResult, WorkerOptions } from "../extensions/ralphex/process.ts";
+import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+
+const commandContext = (value: unknown): ExtensionCommandContext => asCommandContext(value);
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const jiti = createJiti(import.meta.url);
-const planModule = await jiti.import(resolve(root, "extensions/ralphex/plan.ts"));
-const planExtension = await jiti.import(resolve(root, "extensions/plan/index.ts"));
-const modelConfig = await jiti.import(resolve(root, "extensions/ralphex/model-config.ts"));
-const prompts = await jiti.import(resolve(root, "extensions/ralphex/prompts.ts"));
-const ralphex = await jiti.import(resolve(root, "extensions/ralphex/index.ts"));
 
 const sample = `# Feature
 
@@ -47,27 +50,27 @@ test("ralphex workflow status right-aligns model and execution mode", () => {
 });
 
 test("ralphex reports concise workflow progress to its UI and event bus", () => {
-  const widgets = [];
-  const events = [];
+  const widgets: Array<{ name: string; lines: string[] }> = [];
+  const pi = createTestPi();
   ralphex.reportProgress(
-    { events: { emit: (name, payload) => events.push({ name, payload }) } },
-    { ui: { setWidget: (name, lines) => widgets.push({ name, lines }) } },
+    pi.api,
+    commandContext({ ui: { setWidget: (name: string, lines: string[]) => widgets.push({ name, lines }) } }),
     "Ralphex exec · Task 1",
     "  Running   validation  ",
   );
   assert.deepEqual(widgets, [{ name: "ralphex", lines: ["Ralphex exec · Task 1", "Running validation"] }]);
-  assert.deepEqual(events, [{
+  assert.deepEqual(pi.emittedEvents, [{
     name: "ralphex:progress",
     payload: { activity: "Ralphex exec · Task 1 · Running validation" },
   }]);
 });
 
 test("ralphex displays clarification in the input title, not its placeholder", async () => {
-  const calls = [];
+  const calls: Array<[string, string, string | undefined]> = [];
   const question = "Как обработать HTML вместо JSON?";
   const answer = await ralphex.askTaskClarification({
-    notify: (text, level) => calls.push(["notify", text, level]),
-    input: async (title, placeholder) => {
+    notify: (text: string, level: "info" | "warning" | "error") => calls.push(["notify", text, level]),
+    input: async (title: string, placeholder?: string) => {
       calls.push(["input", title, placeholder]);
       return "Как указано в плане";
     },
@@ -147,8 +150,8 @@ test("ralphex loop and review reject the engine while calls without it stay unch
   const temporary = await mkdtemp(join(tmpdir(), "ralphex-engine-reject-"));
   const engineArgs = "--auto --engine opencode --model opencode/x plan.md";
   try {
-    await assert.rejects(() => ralphex.resolvePlan(engineArgs, { cwd: temporary }, "loop"), /only supported by \/ralphex-exec/);
-    await assert.rejects(() => ralphex.resolvePlan(engineArgs, { cwd: temporary }, "review"), /only supported by \/ralphex-exec/);
+    await assert.rejects(() => ralphex.resolvePlan(engineArgs, commandContext({ cwd: temporary }), "loop"), /only supported by \/ralphex-exec/);
+    await assert.rejects(() => ralphex.resolvePlan(engineArgs, commandContext({ cwd: temporary }), "review"), /only supported by \/ralphex-exec/);
     assert.throws(() => ralphex.parseCommandArgs(engineArgs), /only supported by \/ralphex-exec/);
     assert.equal(ralphex.workerKind({ engine: "opencode" }), "opencode");
     assert.equal(ralphex.workerKind({}), "pi");
@@ -198,26 +201,26 @@ test("plan and exec select saved models unless overridden for this run", async (
     const paths = modelConfig.modelConfigPaths(project);
     await modelConfig.writeModelConfig(paths.global, { planModel: "test/global-plan", execModel: "test/global-exec" });
     await modelConfig.writeModelConfig(paths.project, { execModel: "test/project-exec" });
-    const checked = [];
+    const checked: string[] = [];
     const ctx = {
       isProjectTrusted: () => true,
       model: { provider: "test", id: "current" },
       modelRegistry: {
-        find: (provider, id) => { checked.push(`${provider}/${id}`); return { provider, id }; },
+        find: (provider: string, id: string) => { checked.push(`${provider}/${id}`); return { provider, id }; },
         getProviderAuthStatus: () => ({ configured: true }),
       },
     };
-    assert.equal(await ralphex.resolveRalphexModel(ctx, project, "plan"), "test/global-plan");
-    assert.equal(await ralphex.resolveRalphexModel(ctx, project, "exec"), "test/project-exec");
-    assert.equal(await ralphex.resolveRalphexModel(ctx, project, "exec", "test/explicit"), "test/explicit");
+    assert.equal(await ralphex.resolveRalphexModel(commandContext(ctx), project, "plan"), "test/global-plan");
+    assert.equal(await ralphex.resolveRalphexModel(commandContext(ctx), project, "exec"), "test/project-exec");
+    assert.equal(await ralphex.resolveRalphexModel(commandContext(ctx), project, "exec", "test/explicit"), "test/explicit");
     const before = checked.length;
-    assert.equal(await ralphex.resolveRalphexModel(ctx, project, "plan", undefined, true), "test/current");
+    assert.equal(await ralphex.resolveRalphexModel(commandContext(ctx), project, "plan", undefined, true), "test/current");
     assert.equal(checked.length, before, "--default must not validate or read saved models");
     ctx.isProjectTrusted = () => false;
-    assert.equal(await ralphex.resolveRalphexModel(ctx, project, "exec"), "test/global-exec");
+    assert.equal(await ralphex.resolveRalphexModel(commandContext(ctx), project, "exec"), "test/global-exec");
     await rm(paths.global);
-    await assert.rejects(() => ralphex.resolveRalphexModel(ctx, project, "plan"), /run \/ralphex-models or pass --default/);
-    assert.equal(await ralphex.resolveRalphexModel(ctx, project, "plan", undefined, true), "test/current");
+    await assert.rejects(() => ralphex.resolveRalphexModel(commandContext(ctx), project, "plan"), /run \/ralphex-models or pass --default/);
+    assert.equal(await ralphex.resolveRalphexModel(commandContext(ctx), project, "plan", undefined, true), "test/current");
   } finally {
     if (oldAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
     else process.env.PI_CODING_AGENT_DIR = oldAgentDir;
@@ -292,7 +295,7 @@ test("ralphex model config resolves global, project, and one-run precedence", as
 test("planning prompts request a task-specific slug without anchoring on a sample", () => {
   for (const prompt of [
     prompts.autonomousPlanPrompt("Add a profile screen"),
-    planExtension.buildRalphexPlanPrompt("Add a profile screen"),
+    buildRalphexPlanPrompt("Add a profile screen"),
   ]) {
     assert.match(prompt, /plan-slug/);
     assert.match(prompt, /current task's meaning/);
@@ -385,7 +388,7 @@ test("ralphex execution branch names come from dated plan filenames", () => {
 
 test("ralphex preflight can create and resume a plan branch from main", async () => {
   const temporary = await mkdtemp(join(tmpdir(), "ralphex-exec-branch-"));
-  const git = (...args) => execFileSync("git", args, { cwd: temporary, encoding: "utf8" }).trim();
+  const git = (...args: string[]): string => execFileSync("git", args, { cwd: temporary, encoding: "utf8" }).trim();
   try {
     git("init", "-q");
     git("config", "user.email", "ralphex@example.test");
@@ -400,17 +403,17 @@ test("ralphex preflight can create and resume a plan branch from main", async ()
     git("commit", "-qm", "initial");
     const initialHead = git("rev-parse", "HEAD");
 
-    const selections = [];
+    const selections: Array<{ title: string; options: string[] }> = [];
     const ctx = {
       cwd: repository,
       ui: {
-        select: async (title, options) => {
+        select: async (title: string, options: string[]) => {
           selections.push({ title, options });
           return options[1];
         },
       },
     };
-    const created = await ralphex.ensureExecPreflight(ctx, plan);
+    const created = await ralphex.ensureExecPreflight(commandContext(ctx), plan);
     assert.equal(git("branch", "--show-current"), "feature/self-release-pipeline");
     assert.equal(created.base, initialHead);
     assert.deepEqual(selections[0], {
@@ -428,7 +431,7 @@ test("ralphex preflight can create and resume a plan branch from main", async ()
     git("commit", "-qm", "record plan progress");
     git("switch", "-q", "main");
 
-    const resumed = await ralphex.ensureExecPreflight(ctx, plan);
+    const resumed = await ralphex.ensureExecPreflight(commandContext(ctx), plan);
     assert.equal(git("branch", "--show-current"), "feature/self-release-pipeline");
     assert.equal(resumed.base, resumedBase, "preflight must reread the plan after switching");
   } finally {
@@ -438,7 +441,7 @@ test("ralphex preflight can create and resume a plan branch from main", async ()
 
 test("ralphex ignores only untracked Xcode SwiftPM lockfiles", async () => {
   const temporary = await mkdtemp(join(tmpdir(), "ralphex-swiftpm-locks-"));
-  const git = (...args) => execFileSync("git", args, { cwd: temporary, encoding: "utf8" }).trim();
+  const git = (...args: string[]): string => execFileSync("git", args, { cwd: temporary, encoding: "utf8" }).trim();
   const paths = [
     "ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved",
     "ios/Runner.xcworkspace/xcshareddata/swiftpm/Package.resolved",
@@ -459,19 +462,19 @@ test("ralphex ignores only untracked Xcode SwiftPM lockfiles", async () => {
       await writeFile(join(repository, path), "generated");
     }
     assert.match(git("status", "--porcelain=v1", "--untracked-files=all"), /\?\? ios\//);
-    await ralphex.ensureExecPreflight(ctx, plan, true);
+    await ralphex.ensureExecPreflight(commandContext(ctx), plan, true);
 
     const other = "ios/Other.xcworkspace/xcshareddata/swiftpm/Package.resolved";
     await mkdir(dirname(join(repository, other)), { recursive: true });
     await writeFile(join(repository, other), "other");
-    await assert.rejects(() => ralphex.ensureExecPreflight(ctx, plan, true), /ios\/Other\.xcworkspace/);
+    await assert.rejects(() => ralphex.ensureExecPreflight(commandContext(ctx), plan, true), /ios\/Other\.xcworkspace/);
     await rm(join(repository, other));
 
     git("add", paths[0]);
-    await assert.rejects(() => ralphex.ensureExecPreflight(ctx, plan, true), /ios\/Runner\.xcodeproj/);
+    await assert.rejects(() => ralphex.ensureExecPreflight(commandContext(ctx), plan, true), /ios\/Runner\.xcodeproj/);
     git("commit", "-qm", "track lockfile");
     await writeFile(join(repository, paths[0]), "modified");
-    await assert.rejects(() => ralphex.ensureExecPreflight(ctx, plan, true), /ios\/Runner\.xcodeproj/);
+    await assert.rejects(() => ralphex.ensureExecPreflight(commandContext(ctx), plan, true), /ios\/Runner\.xcodeproj/);
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }
@@ -480,7 +483,7 @@ test("ralphex ignores only untracked Xcode SwiftPM lockfiles", async () => {
 for (const branch of ["main", "master", "trunk"]) {
   test(`ralphex uses English plan metadata on ${branch} and leaves auto on its current branch`, async () => {
     const temporary = await mkdtemp(join(tmpdir(), "ralphex-english-branch-"));
-    const git = (...args) => execFileSync("git", args, { cwd: temporary, encoding: "utf8" }).trim();
+    const git = (...args: string[]): string => execFileSync("git", args, { cwd: temporary, encoding: "utf8" }).trim();
     try {
       git("init", "-q");
       git("config", "user.email", "ralphex@example.test");
@@ -491,11 +494,11 @@ for (const branch of ["main", "master", "trunk"]) {
       git("add", ".");
       git("commit", "-qm", "initial");
       let prompts = 0;
-      const ctx = { cwd: temporary, ui: { select: async (_title, options) => { prompts++; return options[1]; } } };
-      await ralphex.ensureExecPreflight(ctx, path, true);
+      const ctx = { cwd: temporary, ui: { select: async (_title: string, options: string[]) => { prompts++; return options[1]; } } };
+      await ralphex.ensureExecPreflight(commandContext(ctx), path, true);
       assert.equal(git("branch", "--show-current"), branch);
       assert.equal(prompts, 0);
-      await ralphex.ensureExecPreflight(ctx, path);
+      await ralphex.ensureExecPreflight(commandContext(ctx), path);
       assert.equal(git("branch", "--show-current"), "feature/publish-android-app-bundle");
       assert.equal(prompts, 1);
     } finally {
@@ -506,7 +509,7 @@ for (const branch of ["main", "master", "trunk"]) {
 
 test("ralphex preflight creates a baseline commit for an unborn repository", async () => {
   const temporary = await mkdtemp(join(tmpdir(), "ralphex-unborn-"));
-  const git = (...args) => execFileSync("git", args, { cwd: temporary, encoding: "utf8" }).trim();
+  const git = (...args: string[]): string => execFileSync("git", args, { cwd: temporary, encoding: "utf8" }).trim();
   try {
     git("init", "-q");
     git("config", "user.email", "ralphex@example.test");
@@ -519,27 +522,27 @@ test("ralphex preflight creates a baseline commit for an unborn repository", asy
     await writeFile(join(repository, "project.txt"), "project", "utf8");
     await writeFile(join(repository, ".gitignore"), "secret.txt\n", "utf8");
     await writeFile(join(repository, "secret.txt"), "secret", "utf8");
-    const notifications = [];
+    const notifications: Array<[string, string]> = [];
     const ctx = {
       cwd: repository,
       ui: {
-        notify: (message, level) => notifications.push([message, level]),
+        notify: (message: string, level: string) => notifications.push([message, level]),
         select: async () => { throw new Error("unexpected branch prompt"); },
       },
     };
 
-    const first = await ralphex.ensureExecPreflight(ctx, plan, true);
+    const first = await ralphex.ensureExecPreflight(commandContext(ctx), plan, true);
     assert.equal(first.base, git("rev-parse", "HEAD"));
     assert.equal(git("log", "-1", "--format=%s"), "chore: initial commit");
     assert.deepEqual(git("ls-files").split("\n"), [".gitignore", "docs/plans/feature.md", "project.txt"]);
     assert.deepEqual(notifications, [["No commits yet: staging all non-ignored files and creating an initial commit", "info"]]);
     assert.equal(git("status", "--porcelain"), "");
 
-    const second = await ralphex.ensureExecPreflight(ctx, plan, true);
+    const second = await ralphex.ensureExecPreflight(commandContext(ctx), plan, true);
     assert.equal(second.base, first.base);
     assert.equal(git("rev-list", "--count", "HEAD"), "1");
     await writeFile(join(repository, "another.txt"), "not committed", "utf8");
-    await assert.rejects(() => ralphex.ensureExecPreflight(ctx, plan, true), /uncommitted changes exist besides the plan file/);
+    await assert.rejects(() => ralphex.ensureExecPreflight(commandContext(ctx), plan, true), /uncommitted changes exist besides the plan file/);
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }
@@ -547,7 +550,7 @@ test("ralphex preflight creates a baseline commit for an unborn repository", asy
 
 test("ralphex preflight creates an empty initial commit when all files are ignored", async () => {
   const temporary = await mkdtemp(join(tmpdir(), "ralphex-unborn-ignored-"));
-  const git = (...args) => execFileSync("git", args, { cwd: temporary, encoding: "utf8" }).trim();
+  const git = (...args: string[]): string => execFileSync("git", args, { cwd: temporary, encoding: "utf8" }).trim();
   try {
     git("init", "-q");
     git("config", "user.email", "ralphex@example.test");
@@ -560,7 +563,7 @@ test("ralphex preflight creates an empty initial commit when all files are ignor
     await writeFile(plan, sample, "utf8");
     await writeFile(join(repository, ".git", "info", "exclude"), "*\n", "utf8");
     const ctx = { cwd: repository, ui: { notify: () => {}, select: async () => { throw new Error("unexpected prompt"); } } };
-    const result = await ralphex.ensureExecPreflight(ctx, plan, true);
+    const result = await ralphex.ensureExecPreflight(commandContext(ctx), plan, true);
     assert.equal(result.base, git("rev-parse", "HEAD"));
     assert.equal(git("ls-files"), "");
     assert.equal(git("status", "--porcelain"), "");
@@ -571,7 +574,7 @@ test("ralphex preflight creates an empty initial commit when all files are ignor
 
 test("ralphex preflight keeps direct, cancel, feature-branch, and auto behavior", async () => {
   const temporary = await mkdtemp(join(tmpdir(), "ralphex-exec-choice-"));
-  const git = (...args) => execFileSync("git", args, { cwd: temporary, encoding: "utf8" }).trim();
+  const git = (...args: string[]): string => execFileSync("git", args, { cwd: temporary, encoding: "utf8" }).trim();
   try {
     git("init", "-q");
     git("config", "user.email", "ralphex@example.test");
@@ -588,22 +591,22 @@ test("ralphex preflight keeps direct, cancel, feature-branch, and auto behavior"
     let calls = 0;
     const directCtx = {
       cwd: repository,
-      ui: { select: async (_title, options) => { calls++; return options[0]; } },
+      ui: { select: async (_title: string, options: string[]) => { calls++; return options[0]; } },
     };
-    await ralphex.ensureExecPreflight(directCtx, plan);
+    await ralphex.ensureExecPreflight(commandContext(directCtx), plan);
     assert.equal(git("branch", "--show-current"), "main");
     assert.equal(calls, 1);
 
     const cancelCtx = { cwd: repository, ui: { select: async () => "Cancel" } };
-    await assert.rejects(() => ralphex.ensureExecPreflight(cancelCtx, plan), /cancelled on default branch/);
+    await assert.rejects(() => ralphex.ensureExecPreflight(commandContext(cancelCtx), plan), /cancelled on default branch/);
     assert.equal(git("branch", "--show-current"), "main");
 
     const noPromptCtx = { cwd: repository, ui: { select: async () => { throw new Error("unexpected prompt"); } } };
-    await ralphex.ensureExecPreflight(noPromptCtx, plan, true);
+    await ralphex.ensureExecPreflight(commandContext(noPromptCtx), plan, true);
     assert.equal(git("branch", "--show-current"), "main");
 
     git("switch", "-qc", "feature/manual");
-    await ralphex.ensureExecPreflight(noPromptCtx, plan);
+    await ralphex.ensureExecPreflight(commandContext(noPromptCtx), plan);
     assert.equal(git("branch", "--show-current"), "feature/manual");
   } finally {
     await rm(temporary, { recursive: true, force: true });
@@ -618,22 +621,22 @@ test("ralphex-loop discovers both incomplete and review-ready active plans", asy
     await writeFile(join(plans, "incomplete.md"), sample, "utf8");
     const ready = planModule.ensureBaseCommit(sample.replaceAll("[ ]", "[x]"), "abcdef1234567890");
     await writeFile(join(plans, "ready.md"), ready, "utf8");
-    const selections = [];
+    const selections: string[][] = [];
     const ctx = {
       cwd: temporary,
       ui: {
-        select: async (_title, options) => {
+        select: async (_title: string, options: string[]) => {
           selections.push(options);
           return "docs/plans/ready.md";
         },
       },
     };
 
-    const loopPlan = await ralphex.resolvePlan("", ctx, "loop");
+    const loopPlan = await ralphex.resolvePlan("", commandContext(ctx), "loop");
     assert.equal(loopPlan.path, join(plans, "ready.md"));
     assert.deepEqual(selections[0], ["docs/plans/incomplete.md", "docs/plans/ready.md"]);
-    assert.equal((await ralphex.resolvePlan("", { ...ctx, ui: { select: async () => undefined } }, "exec")).path, join(plans, "incomplete.md"));
-    assert.equal((await ralphex.resolvePlan("", { ...ctx, ui: { select: async () => undefined } }, "review")).path, join(plans, "ready.md"));
+    assert.equal((await ralphex.resolvePlan("", commandContext({ ...ctx, ui: { select: async () => undefined } }), "exec")).path, join(plans, "incomplete.md"));
+    assert.equal((await ralphex.resolvePlan("", commandContext({ ...ctx, ui: { select: async () => undefined } }), "review")).path, join(plans, "ready.md"));
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }
@@ -641,7 +644,7 @@ test("ralphex-loop discovers both incomplete and review-ready active plans", asy
 
 test("completed plan move force-adds plans ignored by the repository", async () => {
   const temporary = await mkdtemp(join(tmpdir(), "ralphex-move-"));
-  const git = (...args) => execFileSync("git", args, { cwd: temporary, encoding: "utf8" }).trim();
+  const git = (...args: string[]): string => execFileSync("git", args, { cwd: temporary, encoding: "utf8" }).trim();
   try {
     git("init", "-q");
     git("config", "user.email", "ralphex@example.test");
@@ -668,7 +671,7 @@ test("completed plan move force-adds plans ignored by the repository", async () 
 
 test("completed plan move recovers when the source deletion is already staged", async () => {
   const temporary = await mkdtemp(join(tmpdir(), "ralphex-move-recovery-"));
-  const git = (...args) => execFileSync("git", args, { cwd: temporary, encoding: "utf8" }).trim();
+  const git = (...args: string[]): string => execFileSync("git", args, { cwd: temporary, encoding: "utf8" }).trim();
   try {
     git("init", "-q");
     git("config", "user.email", "ralphex@example.test");
@@ -704,7 +707,7 @@ test("successful release changes are committed and pushed", async () => {
   const repository = join(temporary, "repo");
   const remote = join(temporary, "origin.git");
   await mkdir(repository);
-  const git = (...args) => execFileSync("git", args, { cwd: repository, encoding: "utf8" }).trim();
+  const git = (...args: string[]): string => execFileSync("git", args, { cwd: repository, encoding: "utf8" }).trim();
   try {
     execFileSync("git", ["init", "--bare", "-q", remote]);
     git("init", "-q");
@@ -739,7 +742,7 @@ test("successful release changes are committed and pushed", async () => {
 
 test("release push failure remains a completed local commit with warning", async () => {
   const temporary = await mkdtemp(join(tmpdir(), "ralphex-release-push-failure-"));
-  const git = (...args) => execFileSync("git", args, { cwd: temporary, encoding: "utf8" }).trim();
+  const git = (...args: string[]): string => execFileSync("git", args, { cwd: temporary, encoding: "utf8" }).trim();
   try {
     git("init", "-q");
     git("config", "user.email", "ralphex@example.test");
@@ -758,7 +761,7 @@ test("release push failure remains a completed local commit with warning", async
     });
 
     assert.equal(result.releaseCommit, "chore: release 1.0.0+2");
-    assert.match(result.pushWarning, /origin|repository|remote/i);
+    assert.match(result.pushWarning ?? "", /origin|repository|remote/i);
     assert.deepEqual(result.remainingChanges, []);
     assert.equal(git("log", "-1", "--pretty=%s"), "chore: release 1.0.0+2");
   } finally {
@@ -772,7 +775,9 @@ test("ralphex plan parser finds ordered incomplete task sections", () => {
     { number: 1, title: "First task", unchecked: 1 },
     { number: 2, title: "Second task", unchecked: 1 },
   ]);
-  assert.equal(planModule.firstIncompleteTask(sample).number, 1);
+  const firstTask = planModule.firstIncompleteTask(sample);
+  assert.ok(firstTask);
+  assert.equal(firstTask.number, 1);
 });
 
 test("ralphex task progress parser accepts valid live updates", () => {
@@ -831,6 +836,7 @@ test("execution notes are appended without introducing checkboxes", () => {
 
 test("task prompt enforces one task, validation, commit, and mode-specific ambiguity handling", () => {
   const task = planModule.firstIncompleteTask(sample);
+  assert.ok(task);
   const interactive = prompts.taskPrompt({ planPath: "docs/plans/feature.md", task, auto: false });
   assert.match(interactive, /execute exactly Task 1/);
   assert.match(interactive, /Do not execute any other Task section/);
@@ -895,7 +901,7 @@ test("autonomous planning prompt forbids questions and implementation mutations"
 });
 
 test("interactive Ralphex planning checks call paths, prerequisites and behavioral evidence", () => {
-  const prompt = planExtension.buildRalphexPlanPrompt("offline checklist sync");
+  const prompt = buildRalphexPlanPrompt("offline checklist sync");
   assert.match(prompt, /verify signatures instead of assuming/);
   assert.match(prompt, /necessary existing-contract and caller changes/);
   assert.match(prompt, /rather than impose a fixed file, line, or checkbox limit/);
@@ -962,7 +968,7 @@ const singleTaskPlan = `# OpenCode feature
 
 test("ralphex opencode engine checks availability before preflight and never starts a worker on failure", async () => {
   const temporary = await mkdtemp(join(tmpdir(), "ralphex-opencode-preflight-"));
-  const git = (...args) => execFileSync("git", args, { cwd: temporary, encoding: "utf8" }).trim();
+  const git = (...args: string[]): string => execFileSync("git", args, { cwd: temporary, encoding: "utf8" }).trim();
   try {
     git("init", "-q");
     git("config", "user.email", "ralphex@example.test");
@@ -976,9 +982,9 @@ test("ralphex opencode engine checks availability before preflight and never sta
 
     let workerRuns = 0;
     const ctx = { cwd: temporary, ui: { notify() {}, setWidget() {}, setStatus() {} } };
-    const pi = { events: { emit() {} }, sendMessage() {} };
+    const pi = createTestPi().api;
     await assert.rejects(
-      () => ralphex.executePlan(pi, ctx, `--auto --engine opencode --model opencode/deepseek-v4.1-flash-free ${relative(temporary, plan)}`, {
+      () => ralphex.executePlan(pi, commandContext(ctx), `--auto --engine opencode --model opencode/deepseek-v4.1-flash-free ${relative(temporary, plan)}`, {
         checkOpenCode: async () => { throw new Error("OpenCode CLI is not available: not installed"); },
         runWorker: async () => { workerRuns++; throw new Error("worker must not run"); },
       }),
@@ -995,7 +1001,7 @@ test("ralphex opencode engine checks availability before preflight and never sta
 
 test("ralphex opencode engine executes a task through one synthetic retry and shared completion checks", async () => {
   const temporary = await mkdtemp(join(tmpdir(), "ralphex-opencode-exec-"));
-  const git = (...args) => execFileSync("git", args, { cwd: temporary, encoding: "utf8" }).trim();
+  const git = (...args: string[]): string => execFileSync("git", args, { cwd: temporary, encoding: "utf8" }).trim();
   try {
     git("init", "-q");
     git("config", "user.email", "ralphex@example.test");
@@ -1008,9 +1014,9 @@ test("ralphex opencode engine executes a task through one synthetic retry and sh
     git("add", ".");
     git("commit", "-qm", "initial");
 
-    const notifications = [];
-    const attempts = [];
-    const runWorker = async (workerOptions) => {
+    const notifications: string[] = [];
+    const attempts: WorkerOptions[] = [];
+    const runWorker = async (workerOptions: WorkerOptions): Promise<ProcessResult> => {
       attempts.push(workerOptions);
       if (attempts.length === 1) {
         return { code: 0, stdout: "", stderr: "", assistantText: "First attempt stalled without changes", logPath: join(temporary, "attempt-1.json") };
@@ -1029,8 +1035,8 @@ test("ralphex opencode engine executes a task through one synthetic retry and sh
       };
     };
     const result = await ralphex.executePlan(
-      { events: { emit() {} }, sendMessage() {} },
-      { cwd: repository, ui: { notify: (message) => notifications.push(message), setWidget() {}, setStatus() {} } },
+      createTestPi().api,
+      commandContext({ cwd: repository, ui: { notify: (message: string) => notifications.push(message), setWidget() {}, setStatus() {} } }),
       `--auto --engine opencode --model opencode/deepseek-v4.1-flash-free ${relative(repository, plan)}`,
       { progressName: "Ralphex exec test", checkOpenCode: async () => {}, runWorker },
     );
@@ -1052,7 +1058,7 @@ test("ralphex opencode engine executes a task through one synthetic retry and sh
 
 test("ralphex retry passes without a new commit when a previous attempt already committed", async () => {
   const temporary = await mkdtemp(join(tmpdir(), "ralphex-retry-baseline-"));
-  const git = (...args) => execFileSync("git", args, { cwd: temporary, encoding: "utf8" }).trim();
+  const git = (...args: string[]): string => execFileSync("git", args, { cwd: temporary, encoding: "utf8" }).trim();
   try {
     git("init", "-q");
     git("config", "user.email", "ralphex@example.test");
@@ -1067,9 +1073,9 @@ test("ralphex retry passes without a new commit when a previous attempt already 
     git("add", ".");
     git("commit", "-qm", "initial");
 
-    const notifications = [];
-    const attempts = [];
-    const runWorker = async (workerOptions) => {
+    const notifications: string[] = [];
+    const attempts: WorkerOptions[] = [];
+    const runWorker = async (workerOptions: WorkerOptions): Promise<ProcessResult> => {
       attempts.push(workerOptions);
       if (attempts.length === 1) {
         // First attempt implements the task and commits, but leaves the checkbox unclosed.
@@ -1092,8 +1098,8 @@ test("ralphex retry passes without a new commit when a previous attempt already 
       };
     };
     const result = await ralphex.executePlan(
-      { events: { emit() {} }, sendMessage() {} },
-      { cwd: repository, ui: { notify: (message) => notifications.push(message), setWidget() {}, setStatus() {} } },
+      createTestPi().api,
+      commandContext({ cwd: repository, ui: { notify: (message: string) => notifications.push(message), setWidget() {}, setStatus() {} } }),
       `--auto --engine opencode --model opencode/deepseek-v4.1-flash-free ${relative(repository, plan)}`,
       { progressName: "Ralphex exec test", checkOpenCode: async () => {}, runWorker },
     );
@@ -1116,7 +1122,7 @@ test("ralphex retry passes without a new commit when a previous attempt already 
 
 test("ralphex task fails after retry when no attempt creates a commit", async () => {
   const temporary = await mkdtemp(join(tmpdir(), "ralphex-no-commit-fail-"));
-  const git = (...args) => execFileSync("git", args, { cwd: temporary, encoding: "utf8" }).trim();
+  const git = (...args: string[]): string => execFileSync("git", args, { cwd: temporary, encoding: "utf8" }).trim();
   try {
     git("init", "-q");
     git("config", "user.email", "ralphex@example.test");
@@ -1129,21 +1135,22 @@ test("ralphex task fails after retry when no attempt creates a commit", async ()
     git("add", ".");
     git("commit", "-qm", "initial");
 
-    const notifications = [];
-    const attempts = [];
-    const runWorker = async (workerOptions) => {
+    const notifications: string[] = [];
+    const attempts: WorkerOptions[] = [];
+    const runWorker = async (workerOptions: WorkerOptions): Promise<ProcessResult> => {
       attempts.push(workerOptions);
       // Neither attempt commits or closes the checkbox.
       return { code: 0, stdout: "", stderr: "", assistantText: `Attempt ${attempts.length} did nothing`, logPath: join(temporary, `attempt-${attempts.length}.json`) };
     };
     await assert.rejects(
       ralphex.executePlan(
-        { events: { emit() {} }, sendMessage() {} },
-        { cwd: repository, ui: { notify: (message) => notifications.push(message), setWidget() {}, setStatus() {} } },
+        createTestPi().api,
+        commandContext({ cwd: repository, ui: { notify: (message: string) => notifications.push(message), setWidget() {}, setStatus() {} } }),
         `--auto --engine opencode --model opencode/deepseek-v4.1-flash-free ${relative(repository, plan)}`,
         { progressName: "Ralphex exec test", checkOpenCode: async () => {}, runWorker },
       ),
-      (error) => {
+      (error: unknown) => {
+        assert.ok(error instanceof Error);
         assert.match(error.message, /Task 1 failed after retry/);
         assert.match(error.message, /no new commit/);
         return true;

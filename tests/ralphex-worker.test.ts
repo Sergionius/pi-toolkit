@@ -1,19 +1,24 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile, stat, rm } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
-import { createJiti } from 'jiti';
-const jiti = createJiti(import.meta.url);
-const { runPiWorker, runOpenCodeWorker, taskFailures, workerDiagnostic } = await jiti.import(resolve('extensions/ralphex/process.ts'));
-const message = (stopReason, errorMessage, text = '') => ({type:'message_end',message:{role:'assistant',stopReason,errorMessage,content:[{type:'text',text}]}});
-async function worker(events, extra = '', options = {}) {
-  return runPiWorker({cwd:process.cwd(),prompt:'test',idleTimeoutMs:2000,...options,invocation:{command:process.execPath,args:['-e', events.map(e => `console.log(${JSON.stringify(JSON.stringify(e))});`).join('\n') + extra]}});
+import { dirname } from 'node:path';
+import { runPiWorker, runOpenCodeWorker, taskFailures, workerDiagnostic } from '../extensions/ralphex/process.ts';
+import type { ProcessResult, WorkerOptions } from '../extensions/ralphex/process.ts';
+type WorkerEvent = Record<string, unknown>;
+type WorkerOverrides = Partial<Omit<WorkerOptions, 'invocation'>>;
+const message = (stopReason: string, errorMessage: string | undefined, text = ''): WorkerEvent => ({type:'message_end',message:{role:'assistant',stopReason,errorMessage,content:[{type:'text',text}]}});
+async function worker(events: WorkerEvent[], extra = '', options: WorkerOverrides = {}): Promise<ProcessResult> {
+  return runPiWorker({cwd:process.cwd(),prompt:'test',idleTimeoutMs:2000,...options,invocation:{command:process.execPath,args:['-e', events.map((e: WorkerEvent) => `console.log(${JSON.stringify(JSON.stringify(e))});`).join('\n') + extra]}});
 }
-function opencodeEvent(event) { return `console.log(${JSON.stringify(JSON.stringify(event))});`; }
-async function opencodeWorker(events, extra = '', options = {}) {
+function opencodeEvent(event: WorkerEvent): string { return `console.log(${JSON.stringify(JSON.stringify(event))});`; }
+async function opencodeWorker(events: WorkerEvent[], extra = '', options: WorkerOverrides = {}): Promise<ProcessResult> {
   return runOpenCodeWorker({cwd:process.cwd(),prompt:'test',model:'opencode/synthetic-model',idleTimeoutMs:2000,...options,invocation:{command:process.execPath,args:['-e', events.map(opencodeEvent).join('\n') + extra]}});
 }
-async function cleanup(result) { await rm(dirname(result.logPath), {recursive:true,force:true}); }
+function requiredLogPath(result: ProcessResult): string {
+  assert.ok(result.logPath);
+  return result.logPath;
+}
+async function cleanup(result: ProcessResult): Promise<void> { await rm(dirname(requiredLogPath(result)), {recursive:true,force:true}); }
 for (const reason of ['error','aborted']) test(`${reason} JSON with exit zero is a worker failure`, async () => {
   const result = await worker([message(reason, 'real failure')]);
   try {
@@ -57,12 +62,14 @@ test('both attempts retain private redacted logs',async()=>{
   try {
     assert.notEqual(first.logPath,second.logPath);
     for(const result of [first,second]) {
-      const log=await readFile(result.logPath,'utf8');
-      assert.ok(JSON.parse(log).stdout);
+      const log=await readFile(requiredLogPath(result),'utf8');
+      const parsed: unknown = JSON.parse(log);
+      assert.ok(typeof parsed === 'object' && parsed !== null && 'stdout' in parsed);
+      assert.ok(parsed.stdout);
       assert.ok(!log.includes('sensitive-value-123'));
       if(process.platform!=='win32') {
-        assert.equal((await stat(result.logPath)).mode & 0o777,0o600);
-        assert.equal((await stat(dirname(result.logPath))).mode & 0o777,0o700);
+        assert.equal((await stat(requiredLogPath(result))).mode & 0o777,0o600);
+        assert.equal((await stat(dirname(requiredLogPath(result)))).mode & 0o777,0o700);
       }
     }
   } finally {delete process.env.RALPHEX_TEST_SECRET; await cleanup(first); await cleanup(second);}
@@ -79,29 +86,29 @@ test('watchdog kills detached tool descendants too', {skip:process.platform==='w
     assert.ok(pid);
     await new Promise(resolve=>setTimeout(resolve,100));
     assert.throws(()=>process.kill(pid,0));
-    assert.match(result.workerError,/watchdog/);
+    assert.match(result.workerError ?? '',/watchdog/);
   } finally {try {process.kill(pid,'SIGKILL');} catch {} await cleanup(result);}
 });
 test('retry exhaustion and aborted without a message retain their cause',async()=>{
   for(const events of [
-    [message('aborted')],
+    [message('aborted', undefined)],
     [message('error','temporary'),{type:'auto_retry_end',success:false,finalError:'retry exhausted'}],
     [{type:'message_update',assistantMessageEvent:{type:'error',reason:'error',error:{errorMessage:'stream failure'}}}],
   ]) {
     const result=await worker(events);
-    try {assert.match(result.workerError,/aborted|retry exhausted|stream failure/);} finally {await cleanup(result);}
+    try {assert.match(result.workerError ?? '',/aborted|retry exhausted|stream failure/);} finally {await cleanup(result);}
   }
 });
 test('watchdog kills silent worker',async()=>{
   const result=await worker([], 'setInterval(()=>{},1000)',{idleTimeoutMs:100,killGraceMs:50});
-  try {assert.match(result.workerError,/watchdog.*inactivity/);} finally {await cleanup(result);}
+  try {assert.match(result.workerError ?? '',/watchdog.*inactivity/);} finally {await cleanup(result);}
 });
 test('silent active tool is not idle, but separate tool deadline is enforced',async()=>{
   const start={type:'tool_execution_start',toolCallId:'1',toolName:'bash',args:{command:'sleep'}};
   // Allow slow CI process startup; verify the active tool outlives the idle window.
   const result=await worker([start],`setTimeout(()=>console.log(JSON.stringify({type:'tool_execution_end',toolCallId:'1'})),1250)`,{idleTimeoutMs:1000});
   const timed=await worker([start],'setInterval(()=>{},1000)',{idleTimeoutMs:1000,toolTimeoutMs:1500,killGraceMs:50});
-  try { assert.equal(result.workerError,undefined); assert.match(timed.workerError,/tool execution timeout/); }
+  try { assert.equal(result.workerError,undefined); assert.match(timed.workerError ?? '',/tool execution timeout/); }
   finally {await cleanup(result); await cleanup(timed);}
 });
 
@@ -128,12 +135,12 @@ test('opencode text and tool events feed progress, activity, and recover transie
     {type:'text',part:{id:'p1',type:'text',text:'<<<RALPHEX:PROGRESS>>>\n{"stage":"validation","text":"npm test"}\n<<<RALPHEX:END>>>'}},
     {type:'step_finish',part:{type:'step-finish',reason:'stop'}},
   ];
-  const texts=[]; const activities=[];
-  const result=await opencodeWorker(events,'',{onText:t=>texts.push(t),onActivity:a=>activities.push(a)});
+  const texts: string[] = []; const activities: string[] = [];
+  const result=await opencodeWorker(events,'',{onText:(t: string)=>texts.push(t),onActivity:(a: string)=>activities.push(a)});
   try {
     assert.equal(result.workerError,undefined,'a later text part must recover from an earlier error event');
     assert.match(result.assistantText,/RALPHEX:PROGRESS/);
-    assert.match(texts.at(-1),/RALPHEX:PROGRESS/);
+    assert.match(texts.at(-1) ?? '',/RALPHEX:PROGRESS/);
     assert.deepEqual(activities,['bash: npm test']);
     assert.deepEqual(taskFailures(result,0,'a','b',[]),[]);
   } finally {await cleanup(result);}
@@ -151,7 +158,7 @@ test('opencode run without assistant text is not a success',async()=>{
   const result=await opencodeWorker([{type:'tool_use',part:{id:'t1',type:'tool',tool:'read',state:{status:'completed',input:{path:'x'},output:'data'}}}]);
   try {
     assert.equal(result.code,0);
-    assert.match(result.workerError,/no assistant text/);
+    assert.match(result.workerError ?? '',/no assistant text/);
     assert.match(taskFailures(result,0,'a','b',[]).join(),/worker error/);
   } finally {await cleanup(result);}
 });
@@ -170,5 +177,5 @@ test('opencode failed tool output reaches the retry diagnostic',async()=>{
 
 test('opencode watchdog kills a silent worker and keeps its private log',async()=>{
   const result=await opencodeWorker([],'setInterval(()=>{},1000)',{idleTimeoutMs:100,killGraceMs:50});
-  try { assert.match(result.workerError,/watchdog.*inactivity/); assert.ok(result.logPath); } finally {await cleanup(result);}
+  try { assert.match(result.workerError ?? '',/watchdog.*inactivity/); assert.ok(result.logPath); } finally {await cleanup(result);}
 });
