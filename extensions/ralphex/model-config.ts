@@ -1,3 +1,4 @@
+import { errorCode, asRecord } from "../lib/guards.ts";
 import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -20,8 +21,8 @@ export function modelConfigPaths(root: string, agentDir = process.env.PI_CODING_
 }
 
 function normalizeConfig(value: unknown, path: string): RalphexModelConfig {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`invalid Ralphex model config: ${path}`);
-  const source = value as Record<string, unknown>;
+  const source = asRecord(value);
+  if (!source) throw new Error(`invalid Ralphex model config: ${path}`);
   const config: RalphexModelConfig = {};
   for (const key of ["planModel", "execModel"] as const) {
     if (source[key] === undefined) continue;
@@ -35,7 +36,7 @@ export async function readModelConfig(path: string): Promise<RalphexModelConfig>
   try {
     return normalizeConfig(JSON.parse(await readFile(path, "utf8")), path);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
+    if (errorCode(error) === "ENOENT") return {};
     if (error instanceof SyntaxError) throw new Error(`invalid JSON in Ralphex model config: ${path}`);
     throw error;
   }

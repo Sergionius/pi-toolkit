@@ -3,24 +3,21 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
+import { isRecord } from "../extensions/lib/guards.ts";
 import toolkit from "../extensions/toolkit.ts";
 import { ToolkitPalette } from "../extensions/lib/toolkit-palette.ts";
 import { createTestPi, asCommandContext } from "./helpers/pi.ts";
 import type { ExtensionCommandContext, RegisteredCommand, SlashCommandInfo } from "@earendil-works/pi-coding-agent";
-import type { Component, TUI } from "@earendil-works/pi-tui";
-import { KeybindingsManager, TUI_KEYBINDINGS } from "@earendil-works/pi-tui";
+import type { Component } from "@earendil-works/pi-tui";
+import { customUI } from "./helpers/ui.ts";
 
 const root = resolve(import.meta.dirname, "..");
 
-const tui = { requestRender() {} } as TUI;
-type TestTheme = { fg: (name: string, text: string) => string };
-const theme: TestTheme = { fg: (_name: string, text: string) => text };
 type RegisteredDefinition = Omit<RegisteredCommand, "name" | "sourceInfo">;
 function selectedCommand(palette: ToolkitPalette) {
   assert.ok(palette.selectedCommand);
   return palette.selectedCommand;
 }
-const keybindings = new KeybindingsManager(TUI_KEYBINDINGS);
 const ENTER = "\r";
 const ESCAPE = "\x1b";
 
@@ -62,7 +59,7 @@ function fakePi(getCommands: SlashCommandInfo[] = []) {
       assert.ok(definition);
       assert.ok(definition.handler);
       assert.ok(definition.description);
-      return definition as RegisteredDefinition & { handler: NonNullable<RegisteredDefinition["handler"]>; description: string };
+      return { ...definition, handler: definition.handler, description: definition.description };
     },
   };
   return { registered, sent, api: pi.api, getCommandsCalls: () => getCommandsCalls };
@@ -81,38 +78,24 @@ function fakeContext({ drive = (_component: Component) => {}, mode = "tui", hasU
   const notifications: Array<{ message: string; level?: string }> = [];
   const customCalls: unknown[] = [];
   let palette: ToolkitPalette | undefined;
-  const ctx: {
-    cwd: string;
-    mode: "tui" | "print" | "rpc" | "json";
-    hasUI: boolean;
-    ui: {
-      custom: (factory: (tui: TUI, theme: TestTheme, keybindings: KeybindingsManager, done: (value: unknown) => void) => Promise<Component> | Component, options: { overlay?: boolean }) => Promise<unknown>;
-      getEditorText: () => string;
-      setEditorText: (text: string) => void;
-      confirm: (title: string, message: string) => Promise<boolean>;
-      notify?: ((message: string, level?: "info" | "warning" | "error") => void) | null;
-    };
-  } = {
+  const ctx = asCommandContext({
     cwd: root,
     mode,
     hasUI,
     ui: {
-      custom: async (factory: (tui: TUI, theme: TestTheme, keybindings: KeybindingsManager, done: (value: unknown) => void) => Promise<Component> | Component, options: { overlay?: boolean }) => {
+      custom: customUI((component, options) => {
         customCalls.push(options);
-        let result: unknown;
-        const component = await factory(tui, theme, keybindings, (value: unknown) => { result = value; });
-        palette = component as ToolkitPalette;
         assert.ok(component instanceof ToolkitPalette);
+        palette = component;
         drive(component);
-        return result;
-      },
+      }),
       getEditorText: () => editor.text,
       setEditorText: (text: string) => { editor.set.push(text); editor.text = text; },
       confirm: async (title: string, message: string) => { confirmations.push({ title, message }); return confirmAnswer; },
-      notify: notify === undefined ? (message: string, level?: "info" | "warning" | "error") => notifications.push({ message, level }) : notify,
+      notify: notify === undefined ? (message: string, level?: "info" | "warning" | "error") => notifications.push({ message, level }) : notify ?? undefined,
     },
-  };
-  return { ctx: asCommandContext(ctx) as ExtensionCommandContext, editor, confirmations, notifications, customCalls, palette: () => {
+  });
+  return { ctx, editor, confirmations, notifications, customCalls, palette: () => {
     assert.ok(palette);
     return palette;
   } };
@@ -261,8 +244,8 @@ test("opening help records a usage event without the query or editor draft", asy
     const raw = await readFile(eventsFile, "utf8");
     const events: Array<Record<string, unknown>> = raw.trim().split("\n").map((line) => {
       const parsed: unknown = JSON.parse(line);
-      assert.ok(parsed && typeof parsed === "object" && !Array.isArray(parsed));
-      return parsed as Record<string, unknown>;
+      assert.ok(isRecord(parsed));
+      return parsed;
     });
     assert.equal(events.length, 1);
     assert.equal(events[0].name, "toolkit");

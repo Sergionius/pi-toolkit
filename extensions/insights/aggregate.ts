@@ -21,10 +21,10 @@ function addBucket(target: InsightBucket, value: InsightBucket): void {
 }
 function bucketFor(map: Record<string, InsightBucket>, key: string): InsightBucket { return map[key] || (map[key] = emptyBucket()); }
 function dateKey(timestamp: number): string { return new Date(timestamp).toISOString().slice(0, 10); }
-function messageRole(entry: SessionEntry): string | undefined { return entry.type === "message" ? (entry.message as { role?: string }).role : undefined; }
+function messageRole(entry: SessionEntry): string | undefined { return entry.type === "message" ? entry.message.role : undefined; }
 function assistantDetails(entry: SessionEntry): { model?: string; provider?: string; tokens: number; cost: number | null; error: boolean } {
-  if (entry.type !== "message" || messageRole(entry) !== "assistant") return { tokens: 0, cost: null, error: false };
-  const message = entry.message as { model?: string; provider?: string; usage?: { totalTokens?: number; cost?: { total?: number } }; stopReason?: string; errorMessage?: string };
+  if (entry.type !== "message" || entry.message.role !== "assistant") return { tokens: 0, cost: null, error: false };
+  const message = entry.message;
   const usage = message.usage;
   const tokens = typeof usage?.totalTokens === "number" && Number.isFinite(usage.totalTokens) ? usage.totalTokens : 0;
   const cost = typeof usage?.cost?.total === "number" && Number.isFinite(usage.cost.total) ? usage.cost.total : null;

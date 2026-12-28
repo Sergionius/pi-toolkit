@@ -1,3 +1,4 @@
+import { asRecord, isRecord } from "./lib/guards.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { recordCommandUsage } from "./lib/usage-events.ts";
 import { readFile } from "node:fs/promises";
@@ -17,14 +18,6 @@ const REQUEST_TIMEOUT_MS = 15_000;
 const UNIT_LABELS: Record<number, string> = {
   3: "5ч лимит",
   6: "Недельный лимит",
-};
-
-type QuotaLimit = {
-  unit?: number;
-  usage?: number;
-  currentValue?: number;
-  percentage?: number;
-  nextResetTime?: number;
 };
 
 export type QuotaWindow = {
@@ -59,9 +52,9 @@ export async function readZaiCredential(dir: string = agentDir()): Promise<ZaiCr
   } catch {
     throw new Error("auth.json повреждён: ожидается JSON");
   }
-  const auth = parsed as Record<string, { key?: unknown } | undefined>;
+  const auth = asRecord(parsed);
   for (const [provider, url] of Object.entries(QUOTA_URLS)) {
-    const key = auth?.[provider]?.key;
+    const key = asRecord(auth?.[provider])?.key;
     if (typeof key === "string" && key.trim()) return { key: key.trim(), url };
   }
   throw new Error("z.ai ключ не найден в auth.json (поля zai.key / zai-coding-cn.key)");
@@ -75,14 +68,15 @@ export function parseQuota(payload: unknown): Quota {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
     throw new Error("z.ai usage вернул невалидный JSON");
   }
-  const data = (payload as { data?: unknown }).data;
-  if (!data || typeof data !== "object" || Array.isArray(data)) {
+  const data = asRecord(payload)?.data;
+  if (!isRecord(data)) {
     throw new Error("z.ai usage: в ответе нет данных");
   }
   const windows: QuotaWindow[] = [];
-  const limits = (data as { limits?: unknown }).limits;
-  for (const limit of Array.isArray(limits) ? (limits as QuotaLimit[]) : []) {
-    const label = UNIT_LABELS[limit?.unit as number];
+  const limits: unknown[] = Array.isArray(data.limits) ? data.limits : [];
+  for (const limit of limits) {
+    if (!isRecord(limit)) continue;
+    const label = UNIT_LABELS[Number(limit.unit)];
     if (!label) continue;
     const percentage = Math.round(Number(limit.percentage ?? 0));
     const total = Number(limit.usage ?? 0);
@@ -90,7 +84,7 @@ export function parseQuota(payload: unknown): Quota {
     const resetAt = Number.isFinite(limit.nextResetTime) ? Number(limit.nextResetTime) : undefined;
     windows.push({ label, percentage, used, total, resetAt });
   }
-  const level = (data as { level?: unknown }).level;
+  const level = data.level;
   return { level: typeof level === "string" ? level : undefined, windows };
 }
 
@@ -116,7 +110,7 @@ export async function fetchQuota(
   } catch {
     throw new Error("z.ai usage вернул невалидный JSON");
   }
-  const body = payload as { success?: boolean; msg?: unknown; code?: unknown };
+  const body = asRecord(payload) ?? {};
   if (body.success === false || (body.code != null && body.code !== 200)) {
     throw new Error(`z.ai API ошибка: ${typeof body.msg === "string" && body.msg ? body.msg : "unknown"}`);
   }

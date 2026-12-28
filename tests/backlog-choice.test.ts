@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import backlogChoice from "../extensions/backlog-choice.ts";
-import { createTestPi } from "./helpers/pi.ts";
+import { asToolContext, createTestPi } from "./helpers/pi.ts";
 import type { ExtensionToolContext, ToolDefinition } from "@earendil-works/pi-coding-agent";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -18,10 +18,7 @@ function loadTool(): ToolDefinition {
 }
 
 function context(hasUI: boolean, select: (question: string, options: string[]) => Promise<string | undefined>): ExtensionToolContext {
-  return {
-    hasUI,
-    ui: { select },
-  } as ExtensionToolContext;
+  return asToolContext({ hasUI, ui: { select } });
 }
 
 const args = { question: "Fix item?", options: ["Fix item", "Leave unchanged"] };

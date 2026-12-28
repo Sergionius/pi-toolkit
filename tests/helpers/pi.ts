@@ -1,8 +1,8 @@
 import type {
   ExtensionAPI,
   ExtensionCommandContext,
-  ExtensionToolContext,
-  ExtensionContext,
+  ProjectTrustHandler,
+  ToolCallEventResult,
   ExtensionEvent,
   ExtensionFactory,
   ExtensionHandler,
@@ -10,9 +10,23 @@ import type {
   ToolDefinition,
   RegisteredCommand,
 } from "@earendil-works/pi-coding-agent";
+import { defineTool } from "@earendil-works/pi-coding-agent";
 import type { TSchema } from "typebox";
 
-type RegisteredEvent = { [E in ExtensionEvent as E["type"]]: { event: E["type"]; handler: ExtensionHandler<E> } }[ExtensionEvent["type"]];
+import { asCommandContext, testModel } from "./context.ts";
+export { asCommandContext, asExtensionContext, asToolContext, assistantMessage, testModel } from "./context.ts";
+
+type EventName = ExtensionEvent["type"];
+type Handler<K extends EventName> = K extends "project_trust" ? ProjectTrustHandler :
+  ExtensionHandler<Extract<ExtensionEvent, { type: K }>, K extends "tool_call" ? ToolCallEventResult : unknown>;
+type RegisteredEvent = { [K in EventName]: [K, Handler<K>] }[EventName];
+
+export function handlerFor<K extends EventName>(handlers: RegisteredEvent[], name: K): Handler<K>;
+export function handlerFor(handlers: RegisteredEvent[], name: EventName) {
+  const entry = handlers.find(([event]) => event === name);
+  if (!entry) throw new Error(`Missing ${name} handler`);
+  return entry[1];
+}
 
 export interface TestPiOptions {
   getCommands?: () => ReturnType<ExtensionAPI["getCommands"]>;
@@ -26,7 +40,7 @@ export interface TestPi {
   commandDefinitions: Map<string, Omit<RegisteredCommand, "name" | "sourceInfo">>;
   tools: string[];
   toolDefinitions: ToolDefinition[];
-  handlers: Array<{ event: string; handler: (event: unknown, ctx: ExtensionContext) => unknown }>;
+  handlers: RegisteredEvent[];
   userMessages: Array<{ message: string; options?: unknown }>;
   customMessages: Array<{ message: { content: string }; options?: unknown }>;
   emittedEvents: Array<{ name: string; payload: unknown }>;
@@ -52,16 +66,16 @@ export function createTestPi(factoryOptions: TestPiOptions = {}): TestPi {
 
   const eventBus: EventBus = {
     on: (name, handler) => {
-      eventHandlers.set(name, (event) => handler(event as never));
+      eventHandlers.set(name, handler);
       return () => { eventHandlers.delete(name); };
     },
     emit: (name, payload) => emittedEvents.push({ name, payload }),
   };
 
-  const api = {
-    on(event: string, handler: (event: unknown, ctx: ExtensionContext) => unknown) {
-      handlers.push({ event, handler });
-      return () => {};
+  const api: ExtensionAPI = {
+    on(...entry: RegisteredEvent) {
+      handlers.push(entry);
+      return () => { const i = handlers.indexOf(entry); if (i !== -1) handlers.splice(i, 1); };
     },
     registerCommand(name: string, definition: Omit<RegisteredCommand, "name" | "sourceInfo">) {
       commands.push(name);
@@ -69,13 +83,14 @@ export function createTestPi(factoryOptions: TestPiOptions = {}): TestPi {
     },
     registerTool<TParams extends TSchema, TDetails = unknown, TState = unknown>(definition: ToolDefinition<TParams, TDetails, TState>) {
       tools.push(definition.name);
-      toolDefinitions.push(definition as ToolDefinition);
+      toolDefinitions.push(defineTool(definition));
     },
     setModel: async (model: unknown) => {
       modelChanges.push(model);
       return true;
     },
-    sendUserMessage(content: string, options?: Parameters<ExtensionAPI["sendUserMessage"]>[1]) {
+    sendUserMessage(content, options) {
+      if (typeof content !== "string") throw new Error("Test adapter only supports string user messages");
       userMessages.push({ message: content, options });
       factoryOptions.onUserMessage?.(content, options);
     },
@@ -116,7 +131,7 @@ export function createTestPi(factoryOptions: TestPiOptions = {}): TestPi {
     unregisterVirtualModel: () => unsupported("unregisterVirtualModel"),
   };
 
-  return { api: api as ExtensionAPI, commands, commandDefinitions, tools, toolDefinitions, handlers, userMessages, customMessages, emittedEvents, eventHandlers, modelChanges };
+  return { api, commands, commandDefinitions, tools, toolDefinitions, handlers, userMessages, customMessages, emittedEvents, eventHandlers, modelChanges };
 }
 
 export function createCommandContext(root: string, inputAnswer?: string): {
@@ -132,12 +147,12 @@ export function createCommandContext(root: string, inputAnswer?: string): {
     ctx: asCommandContext({
       cwd: root,
       isProjectTrusted: () => false,
-      model: { provider: "test", id: "current" } as never,
+      model: testModel(),
       modelRegistry: {
-        find: (provider: string, id: string) => ({ provider, id }),
+        find: testModel,
         getProviderAuthStatus: () => ({ configured: true }),
-      } as never,
-      sessionManager: { getSessionFile: () => "/tmp/ralphex-plan-test/session.jsonl" } as never,
+      },
+      sessionManager: { getSessionFile: () => "/tmp/ralphex-plan-test/session.jsonl" },
       waitForIdle: async () => {},
       isIdle: () => true,
       ui: {
@@ -149,18 +164,6 @@ export function createCommandContext(root: string, inputAnswer?: string): {
       },
     }),
   };
-}
-
-export function asCommandContext(value: unknown): ExtensionCommandContext {
-  return value as ExtensionCommandContext;
-}
-
-export function asExtensionContext(value: unknown): ExtensionContext {
-  return value as ExtensionContext;
-}
-
-export function asToolContext(value: unknown): ExtensionToolContext {
-  return value as ExtensionToolContext;
 }
 
 export async function registerExtensions(pi: TestPi, factories: readonly ExtensionFactory[]): Promise<void> {

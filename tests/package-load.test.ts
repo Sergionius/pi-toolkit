@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import manifest from "../package.json" with { type: "json" };
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
@@ -7,7 +8,7 @@ import { join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import { asCommandContext, createCommandContext, createTestPi, registerExtensions } from "./helpers/pi.ts";
+import { asCommandContext, createCommandContext, createTestPi, registerExtensions, testModel, handlerFor, assistantMessage } from "./helpers/pi.ts";
 import { loadExtension } from "./helpers/load-extension.ts";
 import planExtension, { startAutonomousRalphexPlan, startRalphexPlan } from "../extensions/plan/index.ts";
 
@@ -15,7 +16,6 @@ const agentDir = await mkdtemp(join(tmpdir(), "pi-toolkit-test-agent-"));
 process.env.PI_CODING_AGENT_DIR = agentDir;
 test.after(() => rm(agentDir, { recursive: true, force: true }));
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
-interface PackageManifest { pi: { prompts: string[] } }
 await writeFile(join(agentDir, "ralphex.json"), JSON.stringify({ planModel: "test/planner", execModel: "test/worker" }));
 const extensionFiles: readonly string[] = [
   "extensions/backlog-choice.ts",
@@ -98,7 +98,6 @@ test("ralphex bundles its own Claude wrapper without the standalone ask-claude s
 });
 
 test("prompts directory contains the bundled prompt templates", async () => {
-  const manifest = JSON.parse(await readFile(join(root, "package.json"), "utf8")) as PackageManifest;
   const files = (await readdir(join(root, "prompts"))).filter((name) => name.endsWith(".md")).sort();
 
   assert.deepEqual(manifest.pi.prompts, ["./prompts"]);
@@ -128,7 +127,7 @@ test("ralphex-plan starts an isolated planning workflow from command arguments",
   assert.doesNotMatch(prompt, /every task MUST include.*tests/i);
   assert.doesNotMatch(prompt, /launch.*review.*agent/i);
   assert.deepEqual(notifications, [{ message: "Starting /ralphex-plan", level: "info" }]);
-  assert.deepEqual(pi.modelChanges, [{ provider: "test", id: "planner" }]);
+  assert.deepEqual(pi.modelChanges, [testModel("test", "planner")]);
   assert.ok(!existsSync(join(agentDir, "plan-state.json")), "planning must not create or modify Plan Mode state");
 });
 
@@ -151,9 +150,9 @@ test("ralphex-plan saves a selected draft directly without another model turn", 
     const ctx = asCommandContext({
       cwd: temporary,
       isProjectTrusted: () => false,
-      model: { provider: "test", id: "current" },
+      model: testModel(),
       modelRegistry: {
-        find: (provider: string, id: string) => ({ provider, id }),
+        find: testModel,
         getProviderAuthStatus: () => ({ configured: true }),
       },
       hasUI: true,
@@ -166,15 +165,14 @@ test("ralphex-plan saves a selected draft directly without another model turn", 
       },
     });
     await startRalphexPlan(pi.api, ctx, "add caching");
-    const handlerEntry = pi.handlers.find(({ event }) => event === "agent_end");
-    assert.ok(handlerEntry);
-    const handler = handlerEntry.handler;
+    const handler = handlerFor(pi.handlers, "agent_end");
     await handler({
-      messages: [{ role: "assistant", content: "<ralphex_plan>\n# Cache API\n\n## Goal\nAdd caching.\n</ralphex_plan>" }],
+      type: "agent_end",
+      messages: [assistantMessage("<ralphex_plan>\n# Cache API\n\n## Goal\nAdd caching.\n</ralphex_plan>")],
     }, ctx);
 
     assert.equal(pi.userMessages.length, 1, "saving must not send an acceptance turn to the model");
-    assert.deepEqual(pi.modelChanges, [{ provider: "test", id: "planner" }]);
+    assert.deepEqual(pi.modelChanges, [testModel("test", "planner")]);
     const files = await readdir(join(temporary, "docs", "plans"));
     assert.equal(files.length, 1);
     assert.match(files[0], /^\d{4}-\d{2}-\d{2}-cache-api\.md$/);

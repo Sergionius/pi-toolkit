@@ -29,7 +29,7 @@ test("collects sessions read-only and skips damaged files", async () => {
   const records = new Map([["ok", { info: info("ok", "/project"), entries: [user("u", new Date(now - 1000).toISOString()), assistant("a", new Date(now - 1000).toISOString())] }]]);
   const result = await collect.collectInsights({ days: 7, project: "/project", all: false, cwd: "/project", now }, {
     list: async () => [info("ok", "/project"), info("bad", "/project")],
-    open: ((path: string) => { calls.push(path); if (path === "bad") throw new Error("corrupt"); return { buildContextEntries: () => records.get(path)?.entries ?? [] }; }) as typeof import("@earendil-works/pi-coding-agent").SessionManager.open,
+    open: (path) => { calls.push(path); if (path === "bad") throw new Error("corrupt"); return { buildContextEntries: () => records.get(path)?.entries ?? [] }; },
   });
   assert.deepEqual(calls, ["ok", "bad"]);
   assert.equal(result.sessions.length, 1);

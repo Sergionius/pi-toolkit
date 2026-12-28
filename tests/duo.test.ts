@@ -3,17 +3,13 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import test from "node:test";
 
+import manifest from "../package.json" with { type: "json" };
+
 const root = resolve(import.meta.dirname, "..");
-type PackageManifest = {
-  pi: {
-    prompts: string[];
-  };
-};
 
 const prompt = (name: string): Promise<string> => readFile(resolve(root, `prompts/${name}.md`), "utf8");
 
 test("duo and discuss are separately bundled prompts", async () => {
-  const manifest = JSON.parse(await readFile(resolve(root, "package.json"), "utf8")) as PackageManifest;
   assert.deepEqual(manifest.pi.prompts, ["./prompts"]);
 
   for (const name of ["duo", "discuss"]) {

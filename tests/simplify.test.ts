@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import test from "node:test";
+import manifest from "../package.json" with { type: "json" };
 
 const root = resolve(import.meta.dirname, "..");
 const read = (path: string): Promise<string> => readFile(join(root, path), "utf8");
@@ -46,12 +47,6 @@ test("simplify skill covers supported scopes and read-only check mode", async ()
 });
 
 test("simplify resources are included by the package manifest", async () => {
-  const manifest = JSON.parse(await read("package.json")) as {
-    pi: {
-      prompts: string[];
-      skills: string[];
-    };
-  };
   assert.deepEqual(manifest.pi.prompts, ["./prompts"]);
   assert.deepEqual(manifest.pi.skills, ["./skills"]);
   assert.equal(existsSync(join(root, "prompts/simplify.md")), true);

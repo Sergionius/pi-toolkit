@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { getSessionContextSnapshot, limitSessionContext, removeInvalidToolPairs } from "../extensions/lib/session-context.ts";
 import type { AssistantMessage, Message, ToolResultMessage } from "@earendil-works/pi-ai";
-import type { SessionContextSource } from "../extensions/lib/session-context.ts";
+import { asExtensionContext } from "./helpers/context.ts";
 
 const assistant = (content: AssistantMessage["content"]): AssistantMessage => ({ role: "assistant", content, api: "test", provider: "test", model: "m", usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }, stopReason: "stop", timestamp: 1 });
 const call = (id: string): AssistantMessage["content"][number] => ({ type: "toolCall", id, name: "read", arguments: {} });
@@ -27,17 +27,17 @@ test("removes orphaned and unfinished tool protocol records", () => {
 });
 
 test("reads only the active branch through SessionManager and buildSessionContext", () => {
-  const source = {
+  const source = asExtensionContext({
     sessionManager: {
       getEntries: () => [
         { type: "message", id: "root", parentId: null, timestamp: "1", message: { role: "user", content: "old", timestamp: 1 } },
         { type: "message", id: "leaf", parentId: "root", timestamp: "2", message: { role: "user", content: "current", timestamp: 2 } },
       ],
       getLeafId: () => "leaf",
-      buildContextEntries: () => [{ id: "leaf" }],
+      buildContextEntries: () => [{ type: "message", id: "leaf", parentId: "root", timestamp: "2", message: { role: "user", content: "current", timestamp: 2 } }],
     },
-  };
-  const snapshot = getSessionContextSnapshot(source as SessionContextSource);
+  });
+  const snapshot = getSessionContextSnapshot(source);
   assert.deepEqual(snapshot.messages.map((message) => message.role === "user" ? message.content : undefined), ["old", "current"]);
   assert.equal(snapshot.sourceEntryCount, 1);
   assert.equal(snapshot.leafId, "leaf");

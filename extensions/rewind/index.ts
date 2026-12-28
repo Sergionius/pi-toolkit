@@ -1,3 +1,4 @@
+import { asRecord } from "../lib/guards.ts";
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { recordCommandUsage } from "../lib/usage-events.ts";
 import { clearCheckpoints, listCheckpoints, storageFor } from "./checkpoints.ts";
@@ -189,7 +190,7 @@ export default function (pi: ExtensionAPI) {
   pi.on("before_agent_start", async (event, ctx) => { if (event.messageType === "user") await getTracker(ctx).begin(ctx, event.prompt); });
   pi.on("message_end", async (event, ctx) => { if (event.message.role === "user") await getTracker(ctx).bindUserMessage(ctx); });
   pi.on("tool_execution_start", async (event, ctx) => {
-    const args = typeof event.args === "object" && event.args !== null ? event.args as { path?: unknown; command?: unknown } : undefined;
+    const args = asRecord(event.args);
     await getTracker(ctx).beforeTool(ctx, { toolCallId: event.toolCallId, toolName: event.toolName, args });
   });
   pi.on("tool_execution_end", async (event, ctx) => { await getTracker(ctx).afterTool(ctx, { toolCallId: event.toolCallId, toolName: event.toolName, isError: event.isError }); });

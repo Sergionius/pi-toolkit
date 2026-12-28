@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { isRecord } from "../extensions/lib/guards.ts";
 import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,8 +20,8 @@ function credential(accountId: string, marker: string, expires = Date.now() + 3_
 }
 
 function record(value: unknown): Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("expected object");
-  return value as Record<string, unknown>;
+  assert.ok(isRecord(value), "expected object");
+  return value;
 }
 
 async function writeAuth(paths: CodexAccountPaths, codexCredential: CodexOAuthCredential, extra: { type: string; key: string } = { type: "api_key", key: "fixture-other-provider" }): Promise<void> {

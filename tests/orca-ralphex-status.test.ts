@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { isRecord } from "../extensions/lib/guards.ts";
 import extension from "../extensions/orca-ralphex-status.ts";
-import { asExtensionContext, createTestPi } from "./helpers/pi.ts";
+import { asExtensionContext, createTestPi, handlerFor } from "./helpers/pi.ts";
 
 type HookPost = { hook_event_name: string; prompt?: string; session_id?: string };
 const delay = (milliseconds: number): Promise<void> => new Promise((resolveDelay) => setTimeout(resolveDelay, milliseconds));
@@ -25,21 +26,25 @@ test("Ralphex child-process lifecycle keeps Orca busy across UI prompts", async 
     const body = typeof init.body === "string" ? init.body : new TextDecoder().decode(await new Response(init.body).arrayBuffer());
     const parsed: unknown = JSON.parse(body);
     assert.ok(typeof parsed === "object" && parsed !== null && "payload" in parsed);
-    posts.push(parsed.payload as HookPost);
+    assert.ok(isRecord(parsed.payload));
+    const { hook_event_name, prompt, session_id } = parsed.payload;
+    assert.ok(typeof hook_event_name === "string");
+    assert.ok(prompt === undefined || typeof prompt === "string");
+    assert.ok(session_id === undefined || typeof session_id === "string");
+    posts.push({ hook_event_name, prompt, session_id });
     return new Response(null, { status: 200 });
   };
 
   try {
     extension(pi.api);
-    const sessionStart = pi.handlers.find(({ event }) => event === "session_start");
-    assert.ok(sessionStart);
-    sessionStart.handler({}, asExtensionContext({ sessionManager: { getSessionId: () => "session-id", getSessionFile: () => "/tmp/session.jsonl" } }));
+    const sessionStart = handlerFor(pi.handlers, "session_start");
+    await sessionStart({ type: "session_start", reason: "startup" }, asExtensionContext({ sessionManager: { getSessionId: () => "session-id", getSessionFile: () => "/tmp/session.jsonl" } }));
     pi.eventHandlers.get("ralphex:progress")?.({ activity: "ignored before start" });
     pi.eventHandlers.get("ralphex:started")?.({ name: "Ralphex auto" });
     await delay(10);
     pi.eventHandlers.get("ralphex:progress")?.({ activity: "Task 1 · Validation" });
     pi.eventHandlers.get("ralphex:progress")?.({ activity: "Task 1 · Validation" });
-    pi.handlers.find(({ event }) => event === "ui_prompt_end")?.handler({}, asExtensionContext({}));
+    await handlerFor(pi.handlers, "ui_prompt_end")({ type: "ui_prompt_end", reason: "ui_prompt", kind: "select" }, asExtensionContext({}));
     await delay(80);
     pi.eventHandlers.get("ralphex:completed")?.({});
     pi.eventHandlers.get("ralphex:progress")?.({ activity: "ignored after completion" });

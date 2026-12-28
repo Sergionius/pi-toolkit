@@ -28,6 +28,15 @@ for (const reason of ['error','aborted']) test(`${reason} JSON with exit zero is
     assert.match(taskFailures(result,0,'a','b',[]).join(),/worker error/);
   } finally { await cleanup(result); }
 });
+test('malformed worker records do not discard valid text or clear a failure', async () => {
+  const result = await worker([
+    {type:'agent_end', messages:[null, {role:'assistant', content:[null, {type:'text', text:'done'}]}]},
+    {type:'message_end', message:{role:'assistant',content:'invalid'}},
+  ]);
+  try { assert.equal(result.assistantText,'done'); } finally { await cleanup(result); }
+  const failed = await worker([message('error','provider failed'), {type:'message_end',message:{role:'assistant',content:{}}}]);
+  try { assert.equal(failed.workerError,'provider failed'); } finally { await cleanup(failed); }
+});
 test('intermediate error followed by successful response is recovered',async()=>{
   const result = await worker([message('error','temporary'),{type:'auto_retry_start'},message('stop',undefined,'done'),{type:'auto_retry_end',success:true}]);
   try { assert.equal(result.workerError,undefined); assert.deepEqual(taskFailures(result,0,'a','b',[]),[]); }

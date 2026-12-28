@@ -9,12 +9,10 @@ import { createTestPi, registerExtensions } from "./helpers/pi.ts";
 import { loadExtension } from "./helpers/load-extension.ts";
 import { toolkitCatalog } from "../extensions/lib/toolkit-catalog.ts";
 
-interface PackageManifest { pi: { extensions: string[]; prompts: string[] }; files: string[] }
-interface SelectionConfig { packages: Array<{ source: string; skills: string[]; prompts: string[]; extensions: string[] }> }
+import manifest from "../package.json" with { type: "json" };
+import example from "../config/package-selection.example.json" with { type: "json" };
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const manifest = JSON.parse(await readFile(join(root, "package.json"), "utf8")) as PackageManifest;
-const example = JSON.parse(await readFile(join(root, "config/package-selection.example.json"), "utf8")) as SelectionConfig;
 const packageConfig = example.packages[0];
 
 const PUBLIC_DOCS = ["README.md", "docs/commands.md", "docs/ralphex.md", "docs/configuration.md"];

@@ -1,3 +1,4 @@
+import { asRecord } from "./lib/guards.ts";
 import { readFile, writeFile, rm } from "node:fs/promises";
 import { figmaCache } from "./lib/figma-cache";
 import { existsSync } from "node:fs";
@@ -75,7 +76,7 @@ export default function figmaContext(pi: ExtensionAPI) {
 		};
 	});
 
-	pi.registerTool({
+	pi.registerTool<typeof Params, Partial<FigmaDetails>>({
 		name: TOOL_NAME,
 		label: "Figma Context",
 		description:
@@ -115,7 +116,7 @@ export default function figmaContext(pi: ExtensionAPI) {
 				: await figmaJson(`${FIGMA_API}/files/${parsed.fileKey}/nodes?ids=${encodeURIComponent(parsed.nodeId)}`, token, signal);
 			const nodeRecord = asRecord(nodePayload);
 			const nodes = asRecord(nodeRecord?.nodes);
-			const document = asRecord(asRecord(nodes?.[parsed.nodeId])?.document) as FigmaNode | undefined;
+			const document: FigmaNode | undefined = asRecord(asRecord(nodes?.[parsed.nodeId])?.document);
 			if (!document) throw new Error(`Figma node not found: ${parsed.nodeId}`);
 			if (!reusable) await writeFile(nodeJsonPath, JSON.stringify(nodePayload, null, 2), { encoding: "utf8", mode: 0o600 });
 
@@ -192,8 +193,8 @@ export default function figmaContext(pi: ExtensionAPI) {
 
 		renderResult(result, { expanded, isPartial }, theme) {
 			if (isPartial) return new Text(theme.fg("warning", "Fetching Figma context…"), 0, 0);
-			const d = result.details as FigmaDetails | undefined;
-			if (!d) return new Text(theme.fg("error", "No Figma details"), 0, 0);
+			const d = result.details;
+			if (!d?.nodeId || !d.cssPath || !d.nodeJsonPath) return new Text(theme.fg("error", "No Figma details"), 0, 0);
 			let text = theme.fg("success", `✓ ${d.frameName ?? d.nodeId}`);
 			if (d.width && d.height) text += theme.fg("muted", ` ${d.width}×${d.height}`);
 			text += `\n${theme.fg("dim", `CSS: ${d.cssPath}`)}`;
@@ -221,12 +222,8 @@ function parseFigmaUrl(input: string): { fileKey: string; nodeId: string } {
 
 function normalizeFormat(format?: string): "png" | "jpg" | "svg" | "pdf" {
 	const value = (format ?? "png").toLowerCase();
-	if (["png", "jpg", "svg", "pdf"].includes(value)) return value as "png" | "jpg" | "svg" | "pdf";
+	if (value === "png" || value === "jpg" || value === "svg" || value === "pdf") return value;
 	throw new Error(`Unsupported Figma image format: ${format}`);
-}
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-	return typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 }
 
 async function figmaJson(url: string, token: string, signal?: AbortSignal): Promise<unknown> {

@@ -515,7 +515,7 @@ export function searchCatalog(commands: readonly ToolkitCommand[], query: string
         tier = undefined;
         break;
       }
-      tier = tier === undefined ? wordResult : Math.min(tier, wordResult) as MatchTier;
+      if (tier === undefined || wordResult < tier) tier = wordResult;
     }
     if (tier !== undefined) ranked.push({ command, tier });
   }

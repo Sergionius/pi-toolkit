@@ -1,3 +1,4 @@
+import { isRecord, asRecord } from "./guards.ts";
 import { access } from "node:fs/promises";
 import { join } from "node:path";
 import { runCommand, type ProcessResult } from "../ralphex/process";
@@ -51,8 +52,8 @@ export function parseCdtJson(result: ProcessResult, label: string): JsonObject {
   if (result.code !== 0) throw new Error(`${label} failed: ${result.stderr.trim() || result.stdout.trim()}`);
   try {
     const value: unknown = JSON.parse(result.stdout);
-    if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("expected a JSON object");
-    return value as JsonObject;
+    if (!isRecord(value)) throw new Error("expected a JSON object");
+    return value;
   } catch (error) {
     throw new Error(`${label} returned invalid JSON: ${error instanceof Error ? error.message : String(error)}`);
   }
@@ -97,7 +98,7 @@ function collectValues(value: unknown, keys: Set<string>): string[] {
 }
 
 function field(value: unknown, key: string): unknown {
-  return typeof value === "object" && value !== null && key in value ? value[key as keyof typeof value] : undefined;
+  return asRecord(value)?.[key];
 }
 
 function productionLike(pipeline: string, inspect: JsonObject, plan: JsonObject): { value: boolean; reasons: string[] } {

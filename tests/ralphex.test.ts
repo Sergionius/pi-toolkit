@@ -9,11 +9,10 @@ import { buildRalphexPlanPrompt } from "../extensions/plan/index.ts";
 import * as modelConfig from "../extensions/ralphex/model-config.ts";
 import * as prompts from "../extensions/ralphex/prompts.ts";
 import * as ralphex from "../extensions/ralphex/index.ts";
-import { asCommandContext, createTestPi } from "./helpers/pi.ts";
+import { asCommandContext as commandContext, createTestPi, testModel } from "./helpers/pi.ts";
 import type { ProcessResult, WorkerOptions } from "../extensions/ralphex/process.ts";
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 
-const commandContext = (value: unknown): ExtensionCommandContext => asCommandContext(value);
 
 const sample = `# Feature
 
@@ -51,7 +50,7 @@ test("ralphex reports concise workflow progress to its UI and event bus", () => 
   const pi = createTestPi();
   ralphex.reportProgress(
     pi.api,
-    commandContext({ ui: { setWidget: (name: string, lines: string[]) => widgets.push({ name, lines }) } }),
+    commandContext({ ui: { setWidget: (name, lines) => { if (Array.isArray(lines)) widgets.push({ name, lines }); } } }),
     "Ralphex exec · Task 1",
     "  Running   validation  ",
   );
@@ -201,9 +200,9 @@ test("plan and exec select saved models unless overridden for this run", async (
     const checked: string[] = [];
     const ctx = {
       isProjectTrusted: () => true,
-      model: { provider: "test", id: "current" },
+      model: testModel(),
       modelRegistry: {
-        find: (provider: string, id: string) => { checked.push(`${provider}/${id}`); return { provider, id }; },
+        find: (provider: string, id: string) => { checked.push(`${provider}/${id}`); return testModel(provider, id); },
         getProviderAuthStatus: () => ({ configured: true }),
       },
     };
@@ -523,7 +522,7 @@ test("ralphex preflight creates a baseline commit for an unborn repository", asy
     const ctx = {
       cwd: repository,
       ui: {
-        notify: (message: string, level: string) => notifications.push([message, level]),
+        notify: (message: string, level = "info") => notifications.push([message, level]),
         select: async () => { throw new Error("unexpected branch prompt"); },
       },
     };

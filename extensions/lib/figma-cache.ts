@@ -1,3 +1,4 @@
+import { asRecord } from "./guards.ts";
 import { chmod, lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import { homedir } from "node:os";
@@ -26,7 +27,7 @@ export async function figmaCache(key: string, root = figmaCacheRoot()) {
         if ((await lstat(path)).isSymbolicLink()) return;
         const payload: unknown = JSON.parse(await readFile(join(path, "node.json"), "utf8"));
         if (typeof payload === "object" && payload !== null && "nodes" in payload && typeof payload.nodes === "object" && payload.nodes !== null) {
-          const node: unknown = (payload.nodes as Record<string, unknown>)[nodeId];
+          const node = asRecord(payload.nodes)?.[nodeId];
           if (typeof node === "object" && node !== null && "document" in node && Boolean(node.document)) return path;
         }
       } catch { /* Missing or corrupt cache is a miss. */ }

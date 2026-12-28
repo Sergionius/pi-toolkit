@@ -1,3 +1,4 @@
+import { errorCode, isRecord } from "../lib/guards.ts";
 import { DynamicBorder, getSelectListTheme, type ExtensionAPI, type ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { Container, fuzzyFilter, Input, type KeybindingsManager, type SelectItem, SelectList, Spacer, Text } from "@earendil-works/pi-tui";
 import { access, mkdir, readdir, rename, writeFile } from "node:fs/promises";
@@ -517,7 +518,8 @@ function parseTaskProgress(text: string): TaskProgress | undefined {
   let latest: TaskProgress | undefined;
   for (const match of text.matchAll(PROGRESS_PATTERN)) {
     try {
-      const parsed = JSON.parse(match[1].trim()) as Partial<TaskProgress>;
+      const parsed: unknown = JSON.parse(match[1].trim());
+      if (!isRecord(parsed)) continue;
       const progressText = typeof parsed.text === "string" ? parsed.text.trim() : "";
       if (!progressText) continue;
       if (parsed.stage === "validation") {
@@ -546,8 +548,8 @@ function parseTaskSummary(text: string): TaskSummary | undefined {
   const payload = text.match(SUMMARY_PATTERN)?.[1]?.trim();
   if (!payload) return undefined;
   try {
-    const parsed = JSON.parse(payload) as Partial<TaskSummary>;
-    if (typeof parsed.result !== "string" || !parsed.result.trim()) return undefined;
+    const parsed: unknown = JSON.parse(payload);
+    if (!isRecord(parsed) || typeof parsed.result !== "string" || !parsed.result.trim()) return undefined;
     return {
       result: parsed.result.trim(),
       sideEffects: Array.isArray(parsed.sideEffects) ? parsed.sideEffects.map(String).filter(Boolean) : [],
@@ -809,7 +811,7 @@ async function saveGeneratedPlan(root: string, markdown: string, date = new Date
       await writeFile(path, markdown, { encoding: "utf8", flag: "wx" });
       return path;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      if (errorCode(error) !== "EEXIST") throw error;
     }
   }
 }
@@ -1328,7 +1330,7 @@ function parseModelConfigArgs(args: string): { scope?: ModelConfigScope; planMod
   for (let index = 0; index < tokens.length; index++) {
     const token = tokens[index];
     if (token === "--global" || token === "--project") {
-      const next = token.slice(2) as ModelConfigScope;
+      const next = token === "--global" ? "global" : "project";
       if (scope && scope !== next) throw new Error("choose either --global or --project");
       scope = next;
       continue;

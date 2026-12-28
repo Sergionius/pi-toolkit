@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import recap, { RecapCache, parseRecapArgs } from "../extensions/recap.ts";
-import { createTestPi, asCommandContext } from "./helpers/pi.ts";
-import type { ExtensionCommandContext, ExtensionEvent, RegisteredCommand } from "@earendil-works/pi-coding-agent";
+import { createTestPi, asCommandContext, testModel, assistantMessage, handlerFor } from "./helpers/pi.ts";
+import type { SessionMessageEntry, RegisteredCommand } from "@earendil-works/pi-coding-agent";
 
-type RecapEntry = { type: string; id: string; parentId: string | null; timestamp: number; message: { role: string; content: string; timestamp: number } };
-function context({ entries = [{ type: "message", id: "u1", parentId: null, timestamp: Date.now(), message: { role: "user", content: "Implement the feature", timestamp: Date.now() } }], leaf = entries.at(-1)?.id ?? null }: { entries?: RecapEntry[]; leaf?: string | null } = {}) {
+type RecapEntry = SessionMessageEntry;
+function context({ entries = [{ type: "message", id: "u1", parentId: null, timestamp: new Date().toISOString(), message: { role: "user", content: "Implement the feature", timestamp: Date.now() } }], leaf = entries.at(-1)?.id ?? null }: { entries?: RecapEntry[]; leaf?: string | null } = {}) {
   const calls: Array<{ model: unknown; request: unknown }> = [];
   const notices: Array<{ message: string; type?: string }> = [];
   const manager = {
@@ -17,12 +17,12 @@ function context({ entries = [{ type: "message", id: "u1", parentId: null, times
   };
   const ctx = asCommandContext({
     mode: "tui",
-    model: { provider: "test", id: "current", contextWindow: 8192, maxTokens: 1024 },
+    model: { ...testModel(), contextWindow: 8192 },
     modelRegistry: {
-      find: (provider: string, id: string) => ({ provider, id, contextWindow: 8192, maxTokens: 1024 }),
+      find: (provider, id) => ({ ...testModel(provider, id), contextWindow: 8192 }),
       complete: async (model: unknown, request: unknown) => {
         calls.push({ model, request });
-        return { role: "assistant", content: [{ type: "text", text: "Task\nImplemented the requested feature.\n\nCompleted\nNone recorded\n\nRemaining\nNone recorded\n\nBlockers\nNone recorded" }], stopReason: "stop" };
+        return assistantMessage("Task\nImplemented the requested feature.\n\nCompleted\nNone recorded\n\nRemaining\nNone recorded\n\nBlockers\nNone recorded");
       },
     },
     sessionManager: manager,
@@ -31,7 +31,7 @@ function context({ entries = [{ type: "message", id: "u1", parentId: null, times
   });
   const testPi = createTestPi();
   const pi = testPi.api;
-  return { ctx: ctx as ExtensionCommandContext, pi, calls, notices, handlers: testPi.handlers, commands: testPi.commandDefinitions };
+  return { ctx, pi, calls, notices, handlers: testPi.handlers, commands: testPi.commandDefinitions };
 }
 
 function commandFor(state: ReturnType<typeof context>): RegisteredCommand["handler"] {
@@ -63,7 +63,7 @@ test("reuses recap cache and refreshes or invalidates it when context changes", 
   await commandFor(first)("refresh", first.ctx);
   assert.equal(first.calls.length, 2);
 
-  const changed = context({ entries: [{ type: "message", id: "u2", parentId: null, timestamp: Date.now(), message: { role: "user", content: "A different task", timestamp: Date.now() } }] });
+  const changed = context({ entries: [{ type: "message", id: "u2", parentId: null, timestamp: new Date().toISOString(), message: { role: "user", content: "A different task", timestamp: Date.now() } }] });
   recap(changed.pi);
   await commandFor(changed)("", changed.ctx);
   assert.equal(changed.calls.length, 1);
@@ -82,17 +82,13 @@ test("does not request a model for empty history and auto is off by default", as
 
 test("automatic recap is advisory after resume and a long inactivity gap", async () => {
   const old = Date.now() - 31 * 60 * 1000;
-  const state = context({ entries: [{ type: "message", id: "old", parentId: null, timestamp: old, message: { role: "user", content: "old task", timestamp: old } }] });
+  const state = context({ entries: [{ type: "message", id: "old", parentId: null, timestamp: new Date(old).toISOString(), message: { role: "user", content: "old task", timestamp: old } }] });
   recap(state.pi);
-  const startEntry = state.handlers.find((item) => item.event === "session_start");
-  const inputEntry = state.handlers.find((item) => item.event === "input");
-  assert.ok(startEntry);
-  assert.ok(inputEntry);
-  const start = startEntry.handler;
-  const input = inputEntry.handler;
+  const start = handlerFor(state.handlers, "session_start");
+  const input = handlerFor(state.handlers, "input");
   await commandFor(state)("auto on", state.ctx);
-  start({ reason: "resume" }, state.ctx);
-  input({}, state.ctx);
+  await start({ type: "session_start", reason: "resume" }, state.ctx);
+  await input({ type: "input", source: "interactive", text: "resume" }, state.ctx);
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(state.calls.length, 1);
 });

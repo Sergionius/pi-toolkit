@@ -3,7 +3,12 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai";
 import { contextTextNotice, getSessionContextSnapshot, limitSessionContext, removeInvalidToolPairs } from "./session-context.ts";
 
-export type SideRequestContext = Pick<ExtensionContext, "model" | "modelRegistry" | "sessionManager" | "getSystemPrompt">;
+export type SideRequestContext = Pick<ExtensionContext, "sessionManager" | "getSystemPrompt"> & {
+  model: Model<Api> | undefined;
+  modelRegistry: Pick<ExtensionContext["modelRegistry"], "find"> & {
+    complete(...args: Parameters<ExtensionContext["modelRegistry"]["complete"]>): Promise<AssistantMessage>;
+  };
+};
 
 export type SideRequestOptions = {
   systemPrompt: string;
@@ -36,7 +41,7 @@ function resolveModel(ctx: SideRequestContext, requested?: string): Model<Api> {
     return model;
   }
   if (!ctx.model) throw new Error("No current model is available for the independent request");
-  return ctx.model as Model<Api>;
+  return ctx.model;
 }
 
 function assistantText(message: AssistantMessage): string {
@@ -61,7 +66,7 @@ export async function completeSideRequest(ctx: SideRequestContext, options: Side
   const message = await ctx.modelRegistry.complete(model, { messages }, {
     signal: options.signal,
     maxTokens: options.maxOutputTokens,
-  } as never);
+  });
   return {
     requestId,
     model: { provider: model.provider, id: model.id },

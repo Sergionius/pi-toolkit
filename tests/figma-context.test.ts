@@ -4,13 +4,17 @@ import {mkdtemp,rm,writeFile,readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
+import { isRecord } from '../extensions/lib/guards.ts';
 import extension from '../extensions/figma-context.ts';
 import { asToolContext, createTestPi } from './helpers/pi.ts';
 
 type FigmaDetails = { nodeJsonPath: string; screenshotPath?: string };
 function details(result: { details: unknown }): FigmaDetails {
- if (typeof result.details !== 'object' || result.details === null || typeof (result.details as { nodeJsonPath?: unknown }).nodeJsonPath !== 'string') throw new Error('missing Figma details');
- return result.details as FigmaDetails;
+ assert.ok(isRecord(result.details));
+ const { nodeJsonPath, screenshotPath } = result.details;
+ assert.ok(typeof nodeJsonPath === 'string');
+ assert.ok(screenshotPath === undefined || typeof screenshotPath === 'string');
+ return { nodeJsonPath, screenshotPath };
 }
 
 test('Figma cache validates, recovers and refreshes outside repo without replacing good data on errors',async()=>{

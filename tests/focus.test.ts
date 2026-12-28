@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as imported from "../extensions/focus.ts";
-import { createTestPi, asCommandContext } from "./helpers/pi.ts";
+import { createTestPi, asCommandContext, handlerFor } from "./helpers/pi.ts";
 import type { ExtensionCommandContext, ExtensionContext, ExtensionEvent, RegisteredCommand } from "@earendil-works/pi-coding-agent";
 
 function fakePi() {
@@ -22,14 +22,9 @@ function fakePi() {
       notify: (message: string, level?: "info" | "warning" | "error") => notifications.push({ message, level }),
     },
   };
-  return { pi, ctx: asCommandContext(ctx) as ExtensionCommandContext, commands, handlers, widgets, toolStates, notifications };
+  return { pi, ctx: asCommandContext(ctx), commands, handlers, widgets, toolStates, notifications };
 }
 
-function handlerFor(handlers: Array<{ event: string; handler: (event: unknown, ctx: ExtensionContext) => unknown }>, event: string) {
-  const entry = handlers.find((item) => item.event === event);
-  assert.ok(entry);
-  return entry.handler;
-}
 
 test("focus parses commands and tracks files and reliable line deltas", () => {
   assert.equal(imported.parseFocusArgs(""), "toggle");
@@ -69,9 +64,9 @@ test("focus collapses tools, updates the widget, and restores state on disable",
   assert.equal(firstWidget[0], "pi-toolkit-focus");
   assert.ok(Array.isArray(firstWidget[1]));
 
-  await handlerFor(state.handlers, "agent_start")({}, state.ctx);
-  await handlerFor(state.handlers, "tool_execution_start")({ toolCallId: "1", toolName: "read", args: { path: "x.ts" } }, state.ctx);
-  await handlerFor(state.handlers, "tool_execution_end")({ toolCallId: "1", toolName: "read", args: { path: "x.ts" }, result: {}, isError: false }, state.ctx);
+  await handlerFor(state.handlers, "agent_start")({ type: "agent_start" }, state.ctx);
+  await handlerFor(state.handlers, "tool_execution_start")({ type: "tool_execution_start", toolCallId: "1", toolName: "read", args: { path: "x.ts" } }, state.ctx);
+  await handlerFor(state.handlers, "tool_execution_end")({ type: "tool_execution_end", toolCallId: "1", toolName: "read", result: {}, isError: false }, state.ctx);
   const widgetArgs = state.widgets.at(-1);
   assert.ok(widgetArgs);
   const widget = widgetArgs[1];
@@ -95,7 +90,7 @@ test("focus session shutdown restores the interface", async () => {
   const command = state.commands.get("focus");
   assert.ok(command);
   await command.handler("on", state.ctx);
-  await handlerFor(state.handlers, "session_shutdown")({}, state.ctx);
+  await handlerFor(state.handlers, "session_shutdown")({ type: "session_shutdown", reason: "quit" }, state.ctx);
   assert.deepEqual(state.toolStates, [false, true]);
   assert.deepEqual(state.widgets.at(-1), ["pi-toolkit-focus", undefined]);
 });

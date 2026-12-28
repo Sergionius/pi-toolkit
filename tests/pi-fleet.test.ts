@@ -4,9 +4,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import type { ExtensionContext, ExtensionEvent, ExtensionToolContext, RegisteredCommand, ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { isRecord } from "../extensions/lib/guards.ts";
 import * as core from "../extensions/lib/fleet-core.ts";
 import loadFleet from "../extensions/pi-fleet.ts";
-import { asCommandContext, asExtensionContext, asToolContext, createTestPi, type TestPi } from "./helpers/pi.ts";
+import { asCommandContext, asExtensionContext, asToolContext, createTestPi, handlerFor, type TestPi } from "./helpers/pi.ts";
 
 const DEAD_PID = 2_147_483_000; // beyond any real pid_max -> isPidAlive == false
 const ALIVE_PID = process.pid;
@@ -19,9 +20,10 @@ function identity(id: string, name: string): core.FleetIdentity {
   return { sessionId: id, sessionName: name, pid: ALIVE_PID, cwd: process.cwd() };
 }
 
-type LockJson = Omit<core.LockInfo, "absPath"> & { absPath: string };
-function parseJson<T>(value: string): T {
-  return JSON.parse(value) as T;
+function parseLock(value: string): core.LockInfo {
+  const parsed: unknown = JSON.parse(value);
+  assert.ok(core.isLockInfo(parsed));
+  return parsed;
 }
 
 function lockJson(ownerId: string, ownerName: string, pid: number, heartbeatAgeMs: number, now: number): string {
@@ -39,19 +41,19 @@ function lockJson(ownerId: string, ownerName: string, pid: number, heartbeatAgeM
 
 test("staleness matrix: alive pid keeps the lock regardless of heartbeat age", () => {
   const now = Date.now();
-  const lock = parseJson<core.LockInfo>(lockJson("s-b", "beta", ALIVE_PID, 10 * 60_000, now));
+  const lock = parseLock(lockJson("s-b", "beta", ALIVE_PID, 10 * 60_000, now));
   assert.equal(core.isLockStale(lock, now), false, "hung-but-alive session keeps its lock");
 });
 
 test("staleness matrix: dead pid + cold heartbeat is stealable", () => {
   const now = Date.now();
-  const lock = parseJson<core.LockInfo>(lockJson("s-b", "beta", DEAD_PID, core.LOCK_STALE_MS + 1000, now));
+  const lock = parseLock(lockJson("s-b", "beta", DEAD_PID, core.LOCK_STALE_MS + 1000, now));
   assert.equal(core.isLockStale(lock, now), true);
 });
 
 test("staleness matrix: dead pid + fresh heartbeat is NOT stealable (crash grace)", () => {
   const now = Date.now();
-  const lock = parseJson<core.LockInfo>(lockJson("s-b", "beta", DEAD_PID, 1000, now));
+  const lock = parseLock(lockJson("s-b", "beta", DEAD_PID, 1000, now));
   assert.equal(core.isLockStale(lock, now), false);
 });
 
@@ -96,9 +98,9 @@ test("owner re-acquire refreshes heartbeat instead of failing", async () => {
     const file = join(tmp, "src.ts");
     const A = identity("sess-aaaa", "alpha");
     await core.acquireLock(rootFleet, file, A, "task", Date.now() - 50_000);
-    const before = parseJson<core.LockInfo>(await readFile(core.lockFilePath(rootFleet, file), "utf8"));
+    const before = parseLock(await readFile(core.lockFilePath(rootFleet, file), "utf8"));
     assert.deepEqual(await core.acquireLock(rootFleet, file, A, "task", Date.now()), { ok: true });
-    const after = parseJson<core.LockInfo>(await readFile(core.lockFilePath(rootFleet, file), "utf8"));
+    const after = parseLock(await readFile(core.lockFilePath(rootFleet, file), "utf8"));
     assert.ok(after.lastHeartbeatAt > before.lastHeartbeatAt);
   } finally {
     await rm(tmp, { recursive: true, force: true });
@@ -117,7 +119,7 @@ test("stale lock (dead pid + cold heartbeat) is stolen by acquire", async () => 
 
     const result = await core.acquireLock(rootFleet, file, identity("sess-aaaa", "alpha"), "takeover", now);
     assert.deepEqual(result, { ok: true });
-    const after = parseJson<core.LockInfo>(await readFile(lockFile, "utf8"));
+    const after = parseLock(await readFile(lockFile, "utf8"));
     assert.equal(after.ownerSessionId, "sess-aaaa");
     assert.equal(after.reason, "takeover");
     await assert.rejects(() => readFile(`${lockFile}.steal`, "utf8")); // guard cleaned up
@@ -345,15 +347,14 @@ test("commandMentionsPath matches stem, skips generic short stems", () => {
 
 // --- extension wiring (mock pi) ---
 
-type HandlerResult = { block?: boolean; reason: string };
-type Handler = (event: unknown, ctx: ExtensionContext) => Promise<HandlerResult | undefined> | HandlerResult | undefined;
-type ToolResult = { content: Array<{ text: string }>; details: Record<string, unknown> };
+type FleetEvent = "tool_call" | "session_start" | "session_shutdown" | "before_agent_start" | "agent_settled";
+type ToolResult = { content: Array<{ type: "text"; text: string }>; details: Record<string, unknown> };
 type CommandDefinition = Omit<RegisteredCommand, "name" | "sourceInfo">;
 type SentMessage = { message: { customType?: string; content: string }; options?: unknown };
 
 type FleetHarness = {
   pi: TestPi["api"];
-  handlers: Record<string, Handler>;
+  handlers: { [K in FleetEvent]: ReturnType<typeof handlerFor<K>> };
   tools: Record<string, ToolDefinition>;
   commands: Record<string, CommandDefinition>;
   sent: SentMessage[];
@@ -371,9 +372,13 @@ function mockPi(): FleetHarness {
       sent.push({ message: { customType: message.customType, content: message.content }, options });
     },
   });
-  const handlers = new Proxy({} as Record<string, Handler>, {
-    get: (_target, name: string) => testPi.handlers.find((entry) => entry.event === name)?.handler as Handler | undefined,
-  });
+  const handlers = {
+    get session_start() { return handlerFor(testPi.handlers, "session_start"); },
+    get session_shutdown() { return handlerFor(testPi.handlers, "session_shutdown"); },
+    get tool_call() { return handlerFor(testPi.handlers, "tool_call"); },
+    get before_agent_start() { return handlerFor(testPi.handlers, "before_agent_start"); },
+    get agent_settled() { return handlerFor(testPi.handlers, "agent_settled"); },
+  };
   const tools = new Proxy({} as Record<string, ToolDefinition>, {
     get: (_target, name: string) => testPi.toolDefinitions.find((definition) => definition.name === name),
   });
@@ -383,7 +388,7 @@ function mockPi(): FleetHarness {
   return { pi: testPi.api, handlers, tools, commands, sent, setSender: (value) => { sender = value; }, sync: () => {} };
 }
 
-function mockCtx(cwd: string, overrides: Record<string, unknown> = {}): ExtensionContext {
+function mockCtx(cwd: string, overrides: Parameters<typeof asExtensionContext>[0] = {}): ExtensionContext {
   const value = {
     cwd,
     hasUI: false,
@@ -407,17 +412,28 @@ async function stopSession(handlers: FleetHarness["handlers"], cwd: string): Pro
 }
 
 async function callTool(tools: FleetHarness["tools"], name: string, params: unknown, cwd: string): Promise<ToolResult> {
-  return (await tools[name].execute("id", params, undefined, undefined, asToolContext(mockCtx(cwd)))) as ToolResult;
+  const { content, details } = await tools[name].execute("id", params, undefined, undefined, asToolContext(mockCtx(cwd)));
+  assert.ok(details === undefined || isRecord(details));
+  return { details: details ?? {}, content: content.map((part) => {
+    assert.ok(part.type === "text");
+    return part;
+  }) };
+}
+
+function renderContext(args: Record<string, unknown>): Parameters<NonNullable<ToolDefinition["renderCall"]>>[2] {
+  return { args, toolCallId: "id", cwd: process.cwd(), state: {}, lastComponent: undefined, invalidate() {},
+    executionStarted: true, argsComplete: true, isPartial: false, expanded: false, isError: false, showImages: false,
+    durationMs: undefined, outputPad: 0, keyText: () => "", keyHint: () => "" };
 }
 
 function renderCall(tool: ToolDefinition, args: Record<string, unknown>): readonly string[] {
-  const component = tool.renderCall?.(args as never, undefined as never, undefined as never);
+  const component = tool.renderCall?.(args, asExtensionContext({}).ui.theme, renderContext(args));
   assert.ok(component);
   return component.render(80);
 }
 
 function renderResult(tool: ToolDefinition, result: ToolResult): readonly string[] {
-  const component = tool.renderResult?.(result as never, undefined as never, undefined as never, undefined as never);
+  const component = tool.renderResult?.(result, { expanded: false, isPartial: false }, asExtensionContext({}).ui.theme, renderContext({}));
   assert.ok(component);
   return component.render(80);
 }
@@ -430,10 +446,10 @@ test("wiring: auto-lock claims on first write, foreign write is denied with flee
     await startSession(pi, handlers, tmp);
 
     const target = join(tmp, "claimed.ts");
-    const allowed = await handlers.tool_call({ type: "tool_call", toolName: "write", input: { path: target, content: "x" } }, mockCtx(tmp));
+    const allowed = await handlers.tool_call({ type: "tool_call", toolCallId: "own", toolName: "write", input: { path: target, content: "x" } }, mockCtx(tmp));
     assert.equal(allowed, undefined, "own auto-claim passes");
     const lockFile = core.lockFilePath(core.fleetRoot(tmp), target);
-    const lock = parseJson<core.LockInfo>(await readFile(lockFile, "utf8"));
+    const lock = parseLock(await readFile(lockFile, "utf8"));
     assert.equal(lock.ownerSessionId, "sess-aaaa");
 
     // peer session takes over the registry view: B acquires a different file, then hits ours
@@ -444,14 +460,14 @@ test("wiring: auto-lock claims on first write, foreign write is denied with flee
     // simulate the gate seeing a foreign-held lock (release ours, lock as peer, retry gate)
     await core.releaseLock(core.fleetRoot(tmp), target, identity("sess-aaaa", "alpha"));
     await core.acquireLock(core.fleetRoot(tmp), target, peer, "peer work", Date.now());
-    const blocked = await handlers.tool_call({ type: "tool_call", toolName: "edit", input: { path: "claimed.ts", edits: [] } }, mockCtx(tmp));
-    assert.ok(blocked);
+    const blocked = await handlers.tool_call({ type: "tool_call", toolCallId: "edit", toolName: "edit", input: { path: "claimed.ts", edits: [] } }, mockCtx(tmp));
+    assert.ok(blocked?.reason);
     assert.deepEqual({ ...blocked, reason: undefined }, { block: true, reason: undefined });    assert.match(blocked.reason, /WRITE DENIED/);
     assert.match(blocked.reason, /fleet_send/);
     assert.match(blocked.reason, /owner-of:/);
 
     await stopSession(handlers, tmp);
-    const afterShutdown = parseJson<core.LockInfo>(await readFile(lockFile, "utf8"));
+    const afterShutdown = parseLock(await readFile(lockFile, "utf8"));
     assert.equal(afterShutdown.ownerSessionId, "sess-bbbb", "shutdown releases only OWN locks, never foreign ones");
   } finally {
     await rm(tmp, { recursive: true, force: true });
@@ -476,9 +492,11 @@ test("wiring: delegates to one idle peer and updates availability at run boundar
     assert.match(inbox[0].envelope.body, /fleet_send\(to: "sess-aaaa"/);
     const second = await callTool(tools, "fleet_delegate", { subject: "more", body: "test more" }, tmp);
     assert.equal(second.details.delegated, false, "reserved recipient cannot receive another assignment");
-    await handlers.before_agent_start({}, mockCtx(tmp));
+    await handlers.before_agent_start({ type: "before_agent_start", messageType: "user", prompt: "task", systemPrompt: "", systemPromptOptions: {
+      cwd: tmp, selectedTools: [], hiddenTools: [], toolSnippets: {}, toolGuidelines: {}, promptGuidelines: [], appendSystemPrompt: "", sections: {}, contextFiles: [], skills: [],
+    } }, mockCtx(tmp));
     const working = (await core.listSessions(rootFleet)).find(({ info }) => info.sessionId === "sess-aaaa");
-    assert.ok(working); assert.equal(working.info.availability, "working");    await handlers.agent_settled({}, mockCtx(tmp));
+    assert.ok(working); assert.equal(working.info.availability, "working");    await handlers.agent_settled({ type: "agent_settled", aborted: false }, mockCtx(tmp));
     const idleState = (await core.listSessions(rootFleet)).find(({ info }) => info.sessionId === "sess-aaaa");
     assert.ok(idleState); assert.equal(idleState.info.availability, "idle");    await stopSession(handlers, tmp);
   } finally {
@@ -571,7 +589,7 @@ test("wiring: all fleet tools are invisible by default and debug restores call/r
     ];
     const results: ToolResult[] = [];
     for (const [name, args] of calls) {      const tool = tools[name];
-      const result = await tool.execute("id", args, undefined, undefined, asToolContext(mockCtx(tmp))) as ToolResult;
+      const result = await callTool(tools, name, args, tmp);
       results.push(result);
       assert.deepEqual(renderCall(tool, args), [], `${name} call hidden`);
       assert.deepEqual(renderResult(tool, result), [], `${name} result hidden`);
@@ -616,7 +634,7 @@ test("wiring: bash gate never blocks, only warns via UI when present", async () 
     const notifications: string[] = [];
     const ctxWithUi = asExtensionContext({ ...mockCtx(tmp), hasUI: true, ui: { notify: (m: string) => notifications.push(m) } });
     const result = await handlers.tool_call(
-      { type: "tool_call", toolName: "bash", input: { command: `sed -i 's/a/b/' ${peerFile}` } },
+      { type: "tool_call", toolCallId: "bash", toolName: "bash", input: { command: `sed -i 's/a/b/' ${peerFile}` } },
       ctxWithUi,
     );
     assert.equal(result, undefined, "bash is never blocked in v1");
@@ -624,7 +642,7 @@ test("wiring: bash gate never blocks, only warns via UI when present", async () 
     assert.match(notifications[0], /locked by peers/);
 
     const quiet = await handlers.tool_call(
-      { type: "tool_call", toolName: "bash", input: { command: "sed -i 's/a/b/' unrelated-file.ts" } },
+      { type: "tool_call", toolCallId: "quiet", toolName: "bash", input: { command: "sed -i 's/a/b/' unrelated-file.ts" } },
       ctxWithUi,
     );
     assert.equal(quiet, undefined);
@@ -646,7 +664,7 @@ test("wiring: /fleet auto off allows writes to unclaimed files without claiming 
     await commands.fleet.handler("auto off", asCommandContext(mockCtx(tmp)));
 
     const target = join(tmp, "unclaimed.ts");
-    const allowed = await handlers.tool_call({ type: "tool_call", toolName: "write", input: { path: target, content: "x" } }, mockCtx(tmp));
+    const allowed = await handlers.tool_call({ type: "tool_call", toolCallId: "write", toolName: "write", input: { path: target, content: "x" } }, mockCtx(tmp));
     assert.equal(allowed, undefined);
     const lockFile = core.lockFilePath(core.fleetRoot(tmp), target);
     await assert.rejects(() => readFile(lockFile, "utf8"), "no lock created while auto is off");
@@ -656,8 +674,8 @@ test("wiring: /fleet auto off allows writes to unclaimed files without claiming 
     await core.registerSession(core.fleetRoot(tmp), peer);
     const peerFile = join(tmp, "peer.ts");
     await core.acquireLock(core.fleetRoot(tmp), peerFile, peer, "peer task");
-    const blocked = await handlers.tool_call({ type: "tool_call", toolName: "write", input: { path: peerFile, content: "x" } }, mockCtx(tmp));
-    assert.ok(blocked);
+    const blocked = await handlers.tool_call({ type: "tool_call", toolCallId: "foreign", toolName: "write", input: { path: peerFile, content: "x" } }, mockCtx(tmp));
+    assert.ok(blocked?.reason);
     assert.equal(blocked.block, true);    assert.match(blocked.reason, /fleet_send/);
 
     await stopSession(handlers, tmp);
@@ -739,12 +757,12 @@ test("touchAllLocks refreshes heartbeats on disk for owned locks only", async ()
     const me = identity("sess-aaaa", "alpha");
     await core.acquireLock(rootFleet, mine, me, undefined, Date.now() - 40_000);
     await core.acquireLock(rootFleet, theirs, identity("sess-bbbb", "beta"), undefined, Date.now() - 40_000);
-    const beforeMine = parseJson<core.LockInfo>(await readFile(core.lockFilePath(rootFleet, mine), "utf8")).lastHeartbeatAt;
+    const beforeMine = parseLock(await readFile(core.lockFilePath(rootFleet, mine), "utf8")).lastHeartbeatAt;
     await core.touchAllLocks(rootFleet, me, Date.now());
-    const afterMine = parseJson<core.LockInfo>(await readFile(core.lockFilePath(rootFleet, mine), "utf8")).lastHeartbeatAt;
-    const afterTheirs = parseJson<core.LockInfo>(await readFile(core.lockFilePath(rootFleet, theirs), "utf8")).lastHeartbeatAt;
+    const afterMine = parseLock(await readFile(core.lockFilePath(rootFleet, mine), "utf8")).lastHeartbeatAt;
+    const afterTheirs = parseLock(await readFile(core.lockFilePath(rootFleet, theirs), "utf8")).lastHeartbeatAt;
     assert.ok(afterMine > beforeMine, "owned lock heartbeat refreshed");
-    assert.equal(afterTheirs, parseJson<core.LockInfo>(await readFile(core.lockFilePath(rootFleet, theirs), "utf8")).lastHeartbeatAt);
+    assert.equal(afterTheirs, parseLock(await readFile(core.lockFilePath(rootFleet, theirs), "utf8")).lastHeartbeatAt);
   } finally {
     await rm(tmp, { recursive: true, force: true });
   }

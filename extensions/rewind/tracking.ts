@@ -1,3 +1,4 @@
+import { asRecord } from "../lib/guards.ts";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import {
   createCheckpoint, finishCheckpoint, markCheckpointIncomplete, recordExpectedState, recordOriginalState, storageFor,
@@ -27,11 +28,11 @@ const WRITE_TOOLS = new Set(["edit", "write"]);
 
 export function messageText(message: unknown): string {
   if (!message || typeof message !== "object") return "";
-  const content = (message as { content?: unknown }).content;
+  const content = asRecord(message)?.content;
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
-  return content.filter((part) => part && typeof part === "object" && (part as { type?: string }).type === "text")
-    .map((part) => (part as { text?: unknown }).text).filter((text): text is string => typeof text === "string").join("\n");
+  return content.map(asRecord).filter((part) => part?.type === "text")
+    .map((part) => part?.text).filter((text): text is string => typeof text === "string").join("\n");
 }
 
 export function findUserMessageId(ctx: Pick<ExtensionContext, "sessionManager">, prompt: string): string | undefined {

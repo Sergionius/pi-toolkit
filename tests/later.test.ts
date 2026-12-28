@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import * as later from "../extensions/later.ts";
 import type { LaterPlan, LaterTask } from "../extensions/later.ts";
-import { createTestPi, asCommandContext } from "./helpers/pi.ts";
+import { createTestPi, asCommandContext, handlerFor } from "./helpers/pi.ts";
 import type { ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
@@ -13,11 +13,6 @@ class RequiredMap<K, V> extends Map<K, V> {
     assert.ok(value);
     return value;
   }
-}
-function eventHandler(pi: ReturnType<typeof fakePi>, event: string) {
-  const entry = pi.handlers.find((item) => item.event === event);
-  assert.ok(entry);
-  return entry.handler as (event: unknown, ctx: ExtensionContext) => unknown;
 }
 class Records<T> extends Array<T> {
   override at(index: number): T {
@@ -45,15 +40,16 @@ function fakePi() {
     input: async (): Promise<string | undefined> => undefined,
     editor: async (): Promise<string | undefined> => undefined,
   };
+  const ctx = asCommandContext({ ui, isIdle: () => true, hasPendingMessages: () => false });
   return {
     handlers: testPi.handlers,
     commands,
     userMessages,
     statusSets,
     notifications,
-    ui,
+    ui: ctx.ui,
     api: testPi.api,
-    ctx: asCommandContext({ ui, isIdle: () => true, hasPendingMessages: () => false }),
+    ctx,
   };
 }
 
@@ -195,7 +191,7 @@ test("later command schedules commands with template expansion and plain message
   await later.default(pi.api);
 
   assert.deepEqual([...pi.commands.keys()], ["later"]);
-  assert.equal(pi.handlers.filter(({ event }) => event === "session_shutdown").length, 1);
+  assert.equal(pi.handlers.filter(([event]) => event === "session_shutdown").length, 1);
 
   const handler = pi.commands.get("later").handler;
   await handler("1s /ralphex-exec plan.md", pi.ctx);
@@ -244,7 +240,7 @@ test("later menu edits task content and keeps its id", async () => {
   await handler("", pi.ctx);
   await handler("list", pi.ctx);
   assert.match(pi.notifications.at(-1).message, /#1 in 1h 00m .*updated content/);
-  eventHandler(pi, "session_shutdown")({}, pi.ctx);
+  await handlerFor(pi.handlers, "session_shutdown")({ type: "session_shutdown", reason: "quit" }, pi.ctx);
 });
 
 test("LaterScheduler updates in place and runNow consumes a task only once", async () => {
@@ -283,18 +279,18 @@ test("later command supports list and cancel, and session changes cancel pending
   assert.equal(pi.notifications.at(-1).message, "Cancelled 1 /later task(s).");
 
   await handler("1h /ralphex-exec plan.md", pi.ctx);
-  const switchHandler = eventHandler(pi, "session_before_switch");
-  await switchHandler({}, pi.ctx);
+  const switchHandler = handlerFor(pi.handlers, "session_before_switch");
+  await switchHandler({ type: "session_before_switch", reason: "new" }, pi.ctx);
   assert.match(pi.notifications.at(-1).message, /cancelled 1 pending \/later task\(s\)/);
 
   await sleep(30);
   assert.equal(pi.userMessages.length, 0, "cancelled tasks are never dispatched");
   assert.equal(pi.statusSets.at(-1).text, undefined, "status line clears after cancellation");
 
-  assert.ok(pi.handlers.some(({ event }) => event === "session_before_fork"), "forks cancel pending tasks too");
+  assert.ok(pi.handlers.some(([event]) => event === "session_before_fork"), "forks cancel pending tasks too");
   await handler("1h /ralphex-exec plan.md", pi.ctx);
-  const shutdownHandler = eventHandler(pi, "session_shutdown");
-  await shutdownHandler({}, pi.ctx);
+  const shutdownHandler = handlerFor(pi.handlers, "session_shutdown");
+  await shutdownHandler({ type: "session_shutdown", reason: "quit" }, pi.ctx);
   await handler("list", pi.ctx);
   assert.equal(pi.notifications.at(-1).message, "No pending /later tasks.", "shutdown clears the queue");
 });

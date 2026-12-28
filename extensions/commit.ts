@@ -138,8 +138,8 @@ export async function generateCommitMessage(diff: string): Promise<string> {
     let stderr = "";
     const timer = setTimeout(() => child.kill("SIGTERM"), PI_TIMEOUT_MS);
 
-    child.stdout.on("data", (chunk: unknown) => { stdout += typeof chunk === "string" ? chunk : Buffer.from(chunk as Uint8Array).toString(); });
-    child.stderr.on("data", (chunk: unknown) => { stderr += typeof chunk === "string" ? chunk : Buffer.from(chunk as Uint8Array).toString(); });
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => { stdout += chunk; });
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => { stderr += chunk; });
     child.stdin.on("error", () => {});
     child.on("error", (error) => {
       clearTimeout(timer);

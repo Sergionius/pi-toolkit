@@ -1,3 +1,4 @@
+import { isRecord } from "../lib/guards.ts";
 import { runCommand, type ProcessResult } from "./process";
 import {
   cdtJsonErrors,
@@ -30,9 +31,8 @@ function artifactStrings(payload: Record<string, unknown>): string[] {
   if (!Array.isArray(payload.artifacts)) return [];
   return payload.artifacts.map((artifact: unknown) => {
     if (typeof artifact === "string") return artifact;
-    if (artifact && typeof artifact === "object") {
-      const value = artifact as Record<string, unknown>;
-      return String(value.path ?? value.url ?? value.name ?? JSON.stringify(value));
+    if (isRecord(artifact)) {
+      return String(artifact.path ?? artifact.url ?? artifact.name ?? JSON.stringify(artifact));
     }
     return String(artifact);
   });
@@ -93,8 +93,8 @@ function parseJson(result: ProcessResult, label: string): Record<string, unknown
   if (result.code !== 0) throw new Error(`${label} failed: ${result.stderr.trim() || result.stdout.trim()}`);
   try {
     const value: unknown = JSON.parse(result.stdout);
-    if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("expected a JSON object");
-    return value as Record<string, unknown>;
+    if (!isRecord(value)) throw new Error("expected a JSON object");
+    return value;
   } catch (error) {
     throw new Error(`${label} returned invalid JSON: ${error instanceof Error ? error.message : String(error)}`);
   }

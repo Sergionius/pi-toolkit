@@ -38,7 +38,7 @@ function sessionDate(info: SessionInfo): number {
 export async function collectInsights(options: InsightsOptions, dependencies: {
   list?: typeof SessionManager.list;
   listAll?: typeof SessionManager.listAll;
-  open?: typeof SessionManager.open;
+  open?: (path: string) => Pick<SessionManager, "buildContextEntries"> & Partial<Pick<SessionManager, "getBranch">>;
 } = {}): Promise<CollectedData> {
   const now = options.now ?? Date.now();
   const since = now - options.days * 24 * 60 * 60 * 1000;
@@ -52,7 +52,7 @@ export async function collectInsights(options: InsightsOptions, dependencies: {
     if (sessionDate(info) < since || sessionDate(info) > now + 60_000) continue;
     try {
       const manager = open(info.path);
-      const entries = typeof manager.buildContextEntries === "function" ? manager.buildContextEntries() : manager.getBranch();
+      const entries = typeof manager.buildContextEntries === "function" ? manager.buildContextEntries() : manager.getBranch?.() ?? [];
       sessions.push({ info, entries });
     } catch {
       skippedSessions++;

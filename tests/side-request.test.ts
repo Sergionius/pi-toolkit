@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { completeSideRequest, type SideRequestContext } from "../extensions/lib/side-request.ts";
-import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { testModel, assistantMessage } from "./helpers/context.ts";
 
-const model = { provider: "test", id: "current", contextWindow: 4096, maxTokens: 512 } as Model<Api>;
-const message: AssistantMessage = { role: "assistant", content: [{ type: "text", text: "answer" }], api: "test", provider: "test", model: "current", usage: { input: 0, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 1, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }, stopReason: "stop", timestamp: 1 };
+const model = testModel();
+const message = assistantMessage("answer");
 
 type CompleteArgs = Parameters<NonNullable<SideRequestContext["modelRegistry"]["complete"]>>;
 type TestContext = SideRequestContext & { calls: CompleteArgs[] };
@@ -17,9 +18,9 @@ function context(overrides: Partial<TestContext> = {}): TestContext {
     getSystemPrompt: () => "",
     modelRegistry: {
       find: (provider: string, id: string) => provider === "test" && id === "side" ? { ...model, provider, id } : undefined,
-      complete: async <TApi extends Api>(...args: Parameters<SideRequestContext["modelRegistry"]["complete"]>) => { calls.push(args); return message; },
-    } as never,
-    sessionManager: { getEntries: () => [], getLeafId: () => null, buildContextEntries: () => [] } as never,
+      complete: async (...args: CompleteArgs) => { calls.push(args); return message; },
+    },
+    sessionManager: SessionManager.inMemory(),
     ...overrides,
   };
 }
@@ -56,7 +57,7 @@ test("propagates provider errors and keeps cancellation on the side request", as
       assert.equal(args[2]?.signal, controller.signal);
       throw new Error("provider failed");
     },
-  } as never });
+  } });
   await assert.rejects(() => completeSideRequest(ctx, { systemPrompt: "s", userPrompt: "q", signal: controller.signal, includeSessionContext: false }), /provider failed/);
 });
 

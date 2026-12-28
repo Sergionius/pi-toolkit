@@ -3,10 +3,9 @@ import test from "node:test";
 import btw from "../extensions/btw/index.ts";
 import { BtwDialogStore, MAX_DIALOGS, MAX_MEMORY_CHARS } from "../extensions/btw/index.ts";
 import { BtwOverlay, type BtwOverlayAction } from "../extensions/btw/overlay.ts";
-import { createTestPi, asCommandContext } from "./helpers/pi.ts";
+import { createTestPi, asCommandContext, testModel, assistantMessage } from "./helpers/pi.ts";
 import type { ExtensionCommandContext, RegisteredCommand } from "@earendil-works/pi-coding-agent";
-import type { TUI } from "@earendil-works/pi-tui";
-import type { Theme } from "@earendil-works/pi-coding-agent";
+import { customUI, tui, theme } from "./helpers/ui.ts";
 
 test("btw store keeps at most 20 dialogs and cancels in-flight controllers", () => {
   const store = new BtwDialogStore();
@@ -26,8 +25,6 @@ test("btw store keeps at most 20 dialogs and cancels in-flight controllers", () 
 
 test("btw overlay wraps content and maps Esc, cancel, transfer, and follow-up actions", () => {
   const actions: BtwOverlayAction[] = [];
-  const tui = { requestRender() {} } as TUI;
-  const theme = { fg: (_name: string, text: string) => text } as Theme;
   const dialog = { id: 1, turns: [{ question: "Why?", answer: "A long answer\nwith lines", state: "done" as const }] };
   const overlay = new BtwOverlay(tui, theme, { dialog, history: [], onAction: (action) => actions.push(action) });
   assert.ok(overlay.render(40).some((line) => line.includes("Why?")));
@@ -50,12 +47,12 @@ test("btw command uses completeSideRequest without waitForIdle or main-agent del
   const sent: string[] = [];
   const ctx = asCommandContext({
     mode: "tui",
-    model: { provider: "test", id: "current", contextWindow: 4096, maxTokens: 1024 },
+    model: testModel(),
     modelRegistry: {
-      find: (provider: string, id: string) => ({ provider, id, contextWindow: 4096, maxTokens: 1024 }),
+      find: testModel,
       complete: async () => {
         completions++;
-        return { role: "assistant", content: [{ type: "text", text: "side answer" }], stopReason: "stop" };
+        return assistantMessage("side answer");
       },
     },
     sessionManager: {
@@ -64,17 +61,14 @@ test("btw command uses completeSideRequest without waitForIdle or main-agent del
     getSystemPrompt: () => "main system",
     ui: {
       notify() {}, pasteToEditor(value: string) { sent.push(value); },
-      custom: async (factory: (tui: TUI, theme: { fg: (name: string, text: string) => string }, keybindings: unknown, done: (value: unknown) => void) => { handleInput(input: string): void }) => {
-        let result: unknown;
-        const done = (value: unknown) => { result = value; };
-        const component = factory({ requestRender() {} } as TUI, { fg: (_n: string, text: string) => text }, {}, done);
+      custom: customUI(async (component) => {
+        assert.ok(component.handleInput);
         component.handleInput("h");
         component.handleInput("i");
         component.handleInput("\r");
         await new Promise((resolve) => setTimeout(resolve, 0));
         component.handleInput("\x1b");
-        return result;
-      },
+      }),
     },
   });
   const command = commands.get("btw");

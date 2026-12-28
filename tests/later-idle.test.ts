@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import later from '../extensions/later.ts';
-import { createTestPi, asCommandContext } from './helpers/pi.ts';
+import { createTestPi, asCommandContext, handlerFor } from './helpers/pi.ts';
 import type { ExtensionCommandContext, ExtensionEvent } from '@earendil-works/pi-coding-agent';
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
 function harness(t: { after(callback: () => void): void }) {
-  const events = new Map<string, () => void>(), commands = new Map<string, { handler: (args: string, ctx: ExtensionCommandContext) => Promise<void> }>(), sent: string[][] = [], statuses: Array<string | undefined> = [], notices: string[] = [], compact: Array<{ customInstructions?: string; onComplete: () => void }> = [];
+  const commands = new Map<string, { handler: (args: string, ctx: ExtensionCommandContext) => Promise<void> }>(), sent: string[][] = [], statuses: Array<string | undefined> = [], notices: string[] = [], compact: Array<{ customInstructions?: string; onComplete: () => void }> = [];
   let idle = false;
   const ctx = {
     ui: { notify: (message: string) => notices.push(message), setStatus: (_: string, text?: string) => statuses.push(text) },
@@ -14,17 +14,13 @@ function harness(t: { after(callback: () => void): void }) {
     compact: (options: { customInstructions?: string; onComplete: () => void }) => compact.push(options),
   };
   const pi = createTestPi();
-  pi.api.on = ((name: string, handler: () => void) => { events.set(name, handler); return () => {}; }) as typeof pi.api.on;
   pi.api.registerCommand = (name, command) => { commands.set(name, command); };
   pi.api.getCommands = () => [{ name: 'probe', source: 'extension', sourceInfo: { path: 'test', source: 'test', scope: 'user', origin: 'package' } }];
   pi.api.sendUserMessage = (content) => sent.push([typeof content === 'string' ? content : '']);
   later(pi.api);
-  t.after(() => {
-    const shutdown = events.get('session_shutdown');
-    assert.ok(shutdown);
-    shutdown();
-  });
-  return { ctx, sent, statuses, notices, compact, events,
+  const shutdown = () => handlerFor(pi.handlers, 'session_shutdown')({ type: 'session_shutdown', reason: 'quit' }, asCommandContext(ctx));
+  t.after(shutdown);
+  return { ctx, sent, statuses, notices, compact, shutdown,
     run: (args: string) => { const command = commands.get('later'); if (!command) throw new Error('later command missing'); return command.handler(args, asCommandContext(ctx)); },
     idle: () => { idle = true; },
   };
@@ -51,9 +47,7 @@ test('countdown updates and shutdown cancels overdue work', async t => {
   await h.run('1s /probe never');
   await sleep(1200);
   assert.ok(h.statuses.some(text => text?.includes('waiting for idle')));
-  const shutdown = h.events.get('session_shutdown');
-  assert.ok(shutdown);
-  shutdown();
+  await h.shutdown();
   h.idle();
   await sleep(400);
   assert.equal(h.sent.length, 0);

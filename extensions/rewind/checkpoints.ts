@@ -1,3 +1,4 @@
+import { isRecord } from "../lib/guards.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { readFile, readdir, rm, stat } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -93,20 +94,31 @@ export async function writeCheckpoint(paths: StoragePaths, checkpoint: Checkpoin
 
 export async function loadCheckpoint(paths: StoragePaths, id: string): Promise<Checkpoint | null> {
   if (!/^[a-zA-Z0-9_-]+$/.test(id)) return null;
-  const value = await readJson<Checkpoint>(`${paths.checkpoints}/${id}.json`);
+  const value = await readJson(`${paths.checkpoints}/${id}.json`);
   return validateCheckpoint(value) ? value : null;
 }
 
-function validateCheckpoint(value: Checkpoint | null): value is Checkpoint {
-  return !!value && typeof value.id === "string" && typeof value.sessionId === "string" && typeof value.branchId === "string" &&
-    typeof value.createdAt === "number" && typeof value.worktreeRoot === "string" && !!value.files && !!value.expected;
+function validFiles(files: unknown): files is Record<string, CheckpointFile> {
+  return isRecord(files) && Object.values(files).every((file) => isRecord(file) &&
+    typeof file.path === "string" && typeof file.exists === "boolean" && typeof file.supported === "boolean" &&
+    typeof file.kind === "string" && ["file", "directory", "symlink", "other", "missing"].includes(file.kind) &&
+    [file.size, file.mode].every((v) => v === undefined || typeof v === "number") &&
+    [file.blob, file.sha256, file.reason].every((v) => v === undefined || typeof v === "string"));
+}
+
+function validateCheckpoint(value: unknown): value is Checkpoint {
+  return isRecord(value) && typeof value.id === "string" && typeof value.sessionId === "string" && typeof value.branchId === "string" &&
+    typeof value.createdAt === "number" && typeof value.worktreeRoot === "string" && typeof value.repositoryRoot === "string" &&
+    typeof value.complete === "boolean" && Array.isArray(value.limitations) && value.limitations.every((v) => typeof v === "string") &&
+    (value.outcome === undefined || (typeof value.outcome === "string" && ["active", "completed", "aborted", "error"].includes(value.outcome))) &&
+    [value.userMessageId, value.undoOf].every((v) => v === undefined || typeof v === "string") && validFiles(value.files) && validFiles(value.expected);
 }
 
 export async function listCheckpoints(paths: StoragePaths): Promise<Checkpoint[]> {
   const { listCheckpointFiles } = await import("./storage.ts");
   const result: Checkpoint[] = [];
   for (const path of await listCheckpointFiles(paths)) {
-    const value = await readJson<Checkpoint>(path);
+    const value = await readJson(path);
     if (validateCheckpoint(value)) result.push(value); // corrupt metadata is ignored, never executed
   }
   return result.sort((a, b) => a.createdAt - b.createdAt);

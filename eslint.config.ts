@@ -1,4 +1,3 @@
-import eslint from "@eslint/js";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
@@ -37,15 +36,16 @@ export default tseslint.config(
       "@typescript-eslint/no-unsafe-call": "error",
       "@typescript-eslint/no-unsafe-member-access": "error",
       "@typescript-eslint/no-unsafe-return": "error",
+      "@typescript-eslint/no-unsafe-type-assertion": "error",
       "@typescript-eslint/no-non-null-assertion": "error",
       "no-restricted-syntax": [
         "error",
         {
-          selector: "TSAsExpression > TSAsExpression",
-          message: "Do not use chained type assertions.",
+          selector: ":matches(TSAsExpression, TSTypeAssertion) > TSNeverKeyword",
+          message: "Do not bypass type checking with a never assertion.",
         },
         {
-          selector: "TSTypeAssertion > TSTypeAssertion",
+          selector: ":matches(TSAsExpression, TSTypeAssertion) > :matches(TSAsExpression, TSTypeAssertion)",
           message: "Do not use chained type assertions.",
         },
       ],

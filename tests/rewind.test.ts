@@ -70,7 +70,7 @@ test("dialog-only rewind uses navigateTree before the selected task without touc
     const notifications: string[] = [];
     const state = { leaf: "u2", branch: [entry("u1", "root", "first task"), entry("u2", "u1", "second task")] };
     const ctx = {
-      cwd: root, hasUI: true, mode: "tui", signal: undefined,
+      cwd: root, hasUI: true, mode: "tui" as const, signal: undefined,
       isIdle: () => true, hasPendingMessages: () => false,
       ui: { select: async (_title: string, options: string[]) => options.find((option) => option.includes("second task")) || "Restore dialog only", confirm: async () => true, notify: (message: string) => notifications.push(message) },
       sessionManager: {
@@ -108,7 +108,7 @@ test("menu cancellation does not navigate or mutate files", async () => {
     harness.register();
     const selected: Array<string | undefined> = ["2026-01-01T12:00:00.000Z — dialog navigation only — no tracked files — second task", undefined];    let navigated = false;
     const ctx = {
-      cwd: root, hasUI: true, mode: "tui", signal: undefined,
+      cwd: root, hasUI: true, mode: "tui" as const, signal: undefined,
       isIdle: () => true, hasPendingMessages: () => false,
       ui: { select: async () => selected.shift(), confirm: async () => true, notify: () => {} },
       sessionManager: { getSessionId: () => "session", getLeafId: () => "u2", getBranch: () => [entry("u2", "u1", "second task")] },

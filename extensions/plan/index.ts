@@ -1,3 +1,4 @@
+import { errorCode } from "../lib/guards.ts";
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { recordCommandUsage } from "../lib/usage-events.ts";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
@@ -112,7 +113,7 @@ export async function saveProposedPlan(cwd: string, plan: string, date = new Dat
       await writeFile(path, `${plan.trim()}\n`, { encoding: "utf8", flag: "wx" });
       return path;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      if (errorCode(error) !== "EEXIST") throw error;
     }
   }
 }
@@ -122,7 +123,7 @@ async function markdownFiles(directory: string): Promise<string[]> {
   try {
     entries = await readdir(directory, { withFileTypes: true });
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    if (errorCode(error) === "ENOENT") return [];
     throw error;
   }
   const files: string[] = [];

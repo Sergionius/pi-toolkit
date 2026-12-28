@@ -1,3 +1,4 @@
+import { isRecord } from "../lib/guards.ts";
 import type { PlanTask } from "./plan";
 import { PLAN_NAMING_INSTRUCTIONS } from "./naming";
 
@@ -215,17 +216,21 @@ Do not push or start another review.`;
 
 export function parseClaudeReview(raw: string): ClaudeReview {
   const cleaned = raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
-  const parsed = JSON.parse(cleaned) as Partial<ClaudeReview>;
-  if (!['approve', 'needs-attention'].includes(String(parsed.verdict))) throw new Error("Claude review has invalid verdict");
+  const parsed: unknown = JSON.parse(cleaned);
+  if (!isRecord(parsed) || (parsed.verdict !== "approve" && parsed.verdict !== "needs-attention")) throw new Error("Claude review has invalid verdict");
   if (!Array.isArray(parsed.findings)) throw new Error("Claude review has no findings array");
-  const severities = new Set(["critical", "high", "medium", "low"]);
-  for (const finding of parsed.findings) {
-    if (!finding || !severities.has(String(finding.severity))) throw new Error("Claude review has invalid finding severity");
-  }
+  const findings = parsed.findings.map((finding: unknown): ClaudeFinding => {
+    if (!isRecord(finding)) throw new Error("Claude review has invalid finding");
+    const { severity, title, body, file, line_start, line_end, confidence, recommendation } = finding;
+    if (severity !== "critical" && severity !== "high" && severity !== "medium" && severity !== "low") throw new Error("Claude review has invalid finding severity");
+    if (typeof title !== "string" || typeof body !== "string" || typeof file !== "string" || typeof recommendation !== "string" ||
+        typeof line_start !== "number" || typeof line_end !== "number" || typeof confidence !== "number") throw new Error("Claude review has invalid finding fields");
+    return { severity, title, body, file, line_start, line_end, confidence, recommendation };
+  });
   return {
-    verdict: parsed.verdict as ClaudeReview["verdict"],
+    verdict: parsed.verdict,
     summary: String(parsed.summary ?? ""),
-    findings: parsed.findings as ClaudeFinding[],
+    findings,
     next_steps: Array.isArray(parsed.next_steps) ? parsed.next_steps.map(String) : [],
   };
 }

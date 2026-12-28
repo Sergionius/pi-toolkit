@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import type { Exec } from "../../extensions/commit.ts";
+import { asRecord } from "../../extensions/lib/guards.ts";
 const execFileAsync = promisify(execFile);
 
 export type GitExecResult = {
@@ -14,18 +15,16 @@ export type GitExecResult = {
   truncated: boolean;
 };
 
-type ExecFailure = { stdout?: string; stderr?: string; message?: string; code?: number | string };
-
 export async function runGitCommand(command: string, args: string[], cwdOrOptions?: string | { cwd?: string; timeout?: number }): Promise<GitExecResult> {
   const options = typeof cwdOrOptions === "string" ? { cwd: cwdOrOptions } : cwdOrOptions;
   try {
     const result = await execFileAsync(command, args, { cwd: options?.cwd, timeout: options?.timeout, encoding: "utf8" });
     return { stdout: result.stdout, stderr: result.stderr, code: 0, killed: false, truncated: false };
   } catch (error: unknown) {
-    const failure = error as ExecFailure;
+    const failure = asRecord(error) ?? {};
     return {
-      stdout: failure.stdout ?? "",
-      stderr: failure.stderr ?? failure.message ?? "",
+      stdout: typeof failure.stdout === "string" ? failure.stdout : "",
+      stderr: typeof failure.stderr === "string" ? failure.stderr : String(failure.message ?? ""),
       code: typeof failure.code === "number" ? failure.code : 1,
       killed: false,
       truncated: false,

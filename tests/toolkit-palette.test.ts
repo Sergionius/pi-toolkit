@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { Component, TUI } from "@earendil-works/pi-tui";
+import { stripVTControlCharacters } from "node:util";
+import { customUI, tui, theme } from "./helpers/ui.ts";
 import type { ToolkitCategory, ToolkitCommand } from "../extensions/lib/toolkit-catalog.ts";
 import { KeybindingsManager, TUI_KEYBINDINGS, visibleWidth } from "@earendil-works/pi-tui";
-import type { Theme, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { asCommandContext } from "./helpers/pi.ts";
 import {
   DEFAULT_PALETTE_MAX_VISIBLE,
@@ -14,8 +14,6 @@ import {
   showToolkitPalette,
 } from "../extensions/lib/toolkit-palette.ts";
 
-const tui = { requestRender() {} } as TUI;
-const theme: Theme = { fg: (_name: string, text: string) => text } as Theme;
 const keybindings = new KeybindingsManager(TUI_KEYBINDINGS);
 const DOWN = "\x1b[B";
 const UP = "\x1b[A";
@@ -107,7 +105,7 @@ test("arrow keys move the selection, wrap at both ends, and highlight the row", 
   assert.equal(palette.selectedCommand.name, "pi-toolkit-doctor");
   palette.handleInput(DOWN);
   assert.equal(palette.selectedCommand.name, "btw");
-  assert.ok(palette.render(64).some((line) => line.includes("› /btw")));
+  assert.ok(palette.render(64).some((line) => stripVTControlCharacters(line).includes("› /btw")));
 });
 
 test("typing filters results immediately and backspace restores them", () => {
@@ -171,7 +169,7 @@ test("long lists scroll and keep the selection visible", () => {
   for (let i = 0; i < 6; i += 1) palette.handleInput(DOWN);
   assert.equal(palette.selectedCommand.name, "fleet");
   const text = palette.render(64).join("\n");
-  assert.ok(text.includes("› /fleet"));
+  assert.ok(stripVTControlCharacters(text).includes("› /fleet"));
   assert.ok(text.includes("(7/12)"));
   // Items outside the scroll window are not rendered.
   assert.equal(text.includes("/btw"), false);
@@ -186,7 +184,7 @@ test("filtering after scrolling shows the first matching row", () => {
   assert.ok(palette.selectedCommand);
   for (let i = 0; i < 8; i++) palette.handleInput(DOWN);
   for (const key of "ship") palette.handleInput(key);
-  assert.ok(palette.render(64).some(line => line.includes("› /ship")));
+  assert.ok(palette.render(64).some(line => stripVTControlCharacters(line).includes("› /ship")));
 });
 
 test("narrow and wide terminals keep both borders aligned", () => {
@@ -229,14 +227,11 @@ test("showToolkitPalette resolves with the selection or null on cancel", async (
 
   const makeContext = (drive: (component: ToolkitPalette) => void) => ({
     ui: {
-      custom: async (factory: (tui: TUI, theme: Theme, keybindings: KeybindingsManager, done: (value: unknown) => void) => Promise<Component> | Component, options: { overlay?: boolean }) => {
-        assert.equal(options.overlay, true);
-        let result: unknown;
-        const component = await factory(tui, theme, keybindings, (value: unknown) => { result = value; });
+      custom: customUI((component, options) => {
+        assert.equal(options?.overlay, true);
         assert.ok(component instanceof ToolkitPalette);
         drive(component);
-        return result;
-      },
+      }),
     },
   });
 

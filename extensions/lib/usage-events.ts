@@ -1,3 +1,4 @@
+import { isRecord } from "./guards.ts";
 import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -65,11 +66,13 @@ export async function readUsageEvents(now = Date.now()): Promise<{ events: Usage
     for (const line of content.split(/\r?\n/)) {
       if (!line.trim()) continue;
       try {
-        const value = JSON.parse(line) as Partial<UsageEvent>;
-        if (typeof value.id !== "string" || typeof value.timestamp !== "number" || !Number.isFinite(value.timestamp) ||
+        const value: unknown = JSON.parse(line);
+        if (!isRecord(value) || typeof value.id !== "string" || typeof value.timestamp !== "number" || !Number.isFinite(value.timestamp) ||
             typeof value.project !== "string" || typeof value.name !== "string" ||
-            !["command", "skill", "tool"].includes(value.kind || "")) throw new Error("invalid event");
-        events.push(value as UsageEvent);
+            (value.kind !== "command" && value.kind !== "skill" && value.kind !== "tool")) throw new Error("invalid event");
+        const { id, timestamp, project, name, kind, outcome } = value;
+        if (outcome !== undefined && outcome !== "success" && outcome !== "error" && outcome !== "cancelled" && outcome !== "unknown") throw new Error("invalid outcome");
+        events.push({ id, timestamp, project, name, kind, ...(outcome && { outcome }) });
       } catch { invalid++; }
     }
     return { events: events.filter((event) => event.timestamp >= now - MAX_AGE_MS), invalid };

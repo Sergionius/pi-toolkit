@@ -1,3 +1,4 @@
+import { isRecord } from "../lib/guards.ts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -36,7 +37,7 @@ export async function readFeedbackRules(cwd: string): Promise<FeedbackRule[]> {
   try {
     const parsed: unknown = JSON.parse(await readFile(feedbackPath(cwd), "utf8"));
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter((item): item is { rule: string } => Boolean(item && typeof item === "object" && typeof (item as { rule?: unknown }).rule === "string"))
+    return parsed.filter((item): item is { rule: string } => isRecord(item) && typeof item.rule === "string")
       .map((item) => ({ rule: item.rule.trim() })).filter((item) => item.rule.length > 0).slice(0, 20);
   } catch { return []; }
 }

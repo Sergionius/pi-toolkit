@@ -12,7 +12,7 @@ function context(cwd: string, confirm = true) {
   const notifications: Array<{ message: string; level: string }> = [];
   const ctx = asCommandContext({
     cwd,
-    ui: { confirm: async () => confirm, notify: (message: string, level: string) => notifications.push({ message, level }) },
+    ui: { confirm: async () => confirm, notify: (message, level = "info") => notifications.push({ message, level }) },
     waitForIdle: async () => {},
     sessionManager: { getSessionId: () => "test-session" },
   });

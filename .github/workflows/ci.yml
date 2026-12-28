@@ -25,7 +25,7 @@ jobs:
         run: npm ci
       - name: Reject tracked JavaScript files
         run: |
-          files=$(git ls-files -z -- '*.js' '*.jsx' '*.mjs' '*.cjs' ':!node_modules/**' ':!.pi/**' ':!tmp/**' ':!coverage/**' ':!.dart_tool/**' ':!vscode/pi-flutter-refresh-bridge/**' | tr '\0' '\n')
+          files=$(git ls-files -- '*.js' '*.jsx' '*.mjs' '*.cjs')
           if [ -n "$files" ]; then
             printf 'Tracked JavaScript files are not allowed:\n%s\n' "$files"
             exit 1
