@@ -228,7 +228,8 @@ test("an empty catalog warns instead of opening an unusable palette", async () =
   assert.match(harness.notifications[0].message, /no commands are currently available/i);
 });
 
-test("opening help records a usage event without the query or editor draft", async () => {
+test("opening help records a usage event without the query or editor draft", async (t) => {
+  const previousFile = process.env.PI_TOOLKIT_USAGE_EVENTS_FILE;
   const agentDir = await mkdtemp(join(tmpdir(), "pi-toolkit-usage-"));
   const eventsFile = join(agentDir, "usage-events.jsonl");
   process.env.PI_TOOLKIT_USAGE_EVENTS_FILE = eventsFile;
@@ -240,8 +241,12 @@ test("opening help records a usage event without the query or editor draft", asy
     await toolkit(pi.api);
     const harness = fakeContext({ editorText: "confidential draft", drive: (component) => component.handleInput(ESCAPE) });
     await pi.registered.get("help").handler("confidential query", harness.ctx);
-    await new Promise((resolveDelay) => setTimeout(resolveDelay, 20));
-    const raw = await readFile(eventsFile, "utf8");
+    // Command analytics run asynchronously; wait for a complete JSONL record, not a fixed delay.
+    const raw = await t.waitFor(async () => {
+      const content = await readFile(eventsFile, "utf8");
+      assert.ok(content.endsWith("\n"));
+      return content;
+    }, { timeout: 5000 });
     const events: Array<Record<string, unknown>> = raw.trim().split("\n").map((line) => {
       const parsed: unknown = JSON.parse(line);
       assert.ok(isRecord(parsed));
@@ -254,7 +259,8 @@ test("opening help records a usage event without the query or editor draft", asy
     assert.equal(raw.includes("confidential draft"), false, "editor content is never stored");
   } finally {
     usage.setUsageCollectionEnabled(previousEnabled);
-    delete process.env.PI_TOOLKIT_USAGE_EVENTS_FILE;
-    await rm(agentDir, { recursive: true, force: true });
+    if (previousFile === undefined) delete process.env.PI_TOOLKIT_USAGE_EVENTS_FILE;
+    else process.env.PI_TOOLKIT_USAGE_EVENTS_FILE = previousFile;
+    await rm(agentDir, { recursive: true, force: true, maxRetries: 3 });
   }
 });
