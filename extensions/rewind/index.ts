@@ -1,4 +1,5 @@
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { asRecord } from "../lib/guards.ts";
+import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { recordCommandUsage } from "../lib/usage-events.ts";
 import { clearCheckpoints, listCheckpoints, storageFor } from "./checkpoints.ts";
 import { buildRestorePlan, restorePlan } from "./restore.ts";
@@ -21,7 +22,7 @@ function unavailable(ctx: ExtensionContext, compacting: boolean): string | undef
   return undefined;
 }
 
-async function navigateToTask(ctx: any, task: RewindTask): Promise<{ cancelled: boolean; previousLeaf: string | null }> {
+async function navigateToTask(ctx: ExtensionCommandContext, task: RewindTask): Promise<{ cancelled: boolean; previousLeaf: string | null }> {
   const target = dialogTarget(task);
   if (!target) throw new Error("The selected task has no earlier conversation state available");
   const previousLeaf = ctx.sessionManager.getLeafId();
@@ -47,7 +48,7 @@ export default function (pi: ExtensionAPI) {
     return tracker;
   };
 
-  const showMenu = async (ctx: any, checkpoints: Awaited<ReturnType<typeof listCheckpoints>>): Promise<{ task?: RewindTask; action?: RewindAction }> => {
+  const showMenu = async (ctx: ExtensionCommandContext, checkpoints: Awaited<ReturnType<typeof listCheckpoints>>): Promise<{ task?: RewindTask; action?: RewindAction }> => {
     const tasks = taskRows(ctx.sessionManager.getBranch(), checkpoints);
     if (!tasks.length) { ctx.ui.notify("No user tasks are available on the active branch.", "info"); return {}; }
     if (!ctx.ui.select) { ctx.ui.notify(tasks.map(formatTask).join("\n"), "info"); return {}; }
@@ -58,14 +59,14 @@ export default function (pi: ExtensionAPI) {
     return { task, action: actionLabel ? parseAction(actionLabel) : "cancel" };
   };
 
-  const previewTask = async (ctx: any, task: RewindTask, checkpoints: Awaited<ReturnType<typeof listCheckpoints>>) => {
+  const previewTask = async (ctx: ExtensionCommandContext, task: RewindTask, checkpoints: Awaited<ReturnType<typeof listCheckpoints>>) => {
     if (!task.checkpoint) { ctx.ui.notify("This task has no file checkpoint; only dialog navigation is available.", "info"); return undefined; }
     const preview = await previewRestore({ cwd: ctx.cwd, sessionManager: ctx.sessionManager }, task.checkpoint, checkpoints);
     ctx.ui.notify(formatPreview(preview), preview.complete ? "info" : "warning");
     return preview;
   };
 
-  const restoreFiles = async (ctx: any, task: RewindTask, checkpoints: Awaited<ReturnType<typeof listCheckpoints>>) => {
+  const restoreFiles = async (ctx: ExtensionCommandContext, task: RewindTask, checkpoints: Awaited<ReturnType<typeof listCheckpoints>>) => {
     if (!task.checkpoint) throw new Error("This task has no file checkpoint");
     const preview = await previewRestore({ cwd: ctx.cwd, sessionManager: ctx.sessionManager }, task.checkpoint, checkpoints);
     if (!preview.complete) throw new Error(formatPreview(preview));
@@ -109,10 +110,13 @@ export default function (pi: ExtensionAPI) {
         // Combined restoration is preflighted as one operation before either side changes.
         let preview: Awaited<ReturnType<typeof previewRestore>> | undefined;
         if (needsCode) {
-          preview = await previewRestore({ cwd: ctx.cwd, sessionManager: ctx.sessionManager }, task.checkpoint!, checkpoints);
+          const checkpoint = task.checkpoint;
+          if (!checkpoint) { ctx.ui.notify("The selected task has no checkpoint available.", "warning"); return; }
+          preview = await previewRestore({ cwd: ctx.cwd, sessionManager: ctx.sessionManager }, checkpoint, checkpoints);
           if (!preview.complete) { ctx.ui.notify(formatPreview(preview), "warning"); return; }
         }
-        if (!ctx.ui.confirm || !(await ctx.ui.confirm("Confirm /rewind", needsCode && needsDialog ? "Restore the selected files and navigate before the task?" : needsCode ? `Restore ${preview!.files.length} file(s)?` : "Navigate to the conversation state before this task?"))) {
+        const previewFiles = preview?.files.length ?? 0;
+        if (!ctx.ui.confirm || !(await ctx.ui.confirm("Confirm /rewind", needsCode && needsDialog ? "Restore the selected files and navigate before the task?" : needsCode ? `Restore ${previewFiles} file(s)?` : "Navigate to the conversation state before this task?"))) {
           ctx.ui.notify("Rewind cancelled; no files or conversation history changed.", "info"); return;
         }
         const reason = blockedReason();
@@ -152,9 +156,17 @@ export default function (pi: ExtensionAPI) {
       const [command, id] = action.split(/\s+/, 2);
       const point = current.current;
       if (command === "preview" || command === "restore" || command === "undo") {
-        const selected = command === "undo"
-          ? checkpoints.findLast(candidate => candidate.undoOf && candidate.sessionId === ctx.sessionManager.getSessionId() && (!id || candidate.id === id))
-          : id ? checkpoints.find(candidate => candidate.id === id) : point;
+        let undoCheckpoint: typeof checkpoints[number] | undefined;
+        if (command === "undo") {
+          for (let index = checkpoints.length - 1; index >= 0; index -= 1) {
+            const candidate = checkpoints[index];
+            if (candidate?.undoOf && candidate.sessionId === ctx.sessionManager.getSessionId() && (!id || candidate.id === id)) {
+              undoCheckpoint = candidate;
+              break;
+            }
+          }
+        }
+        const selected = command === "undo" ? undoCheckpoint : id ? checkpoints.find(candidate => candidate.id === id) : point;
         if (command === "undo" && !selected) { ctx.ui.notify("No matching undo checkpoint for this session.", "warning"); return; }
         if (!selected) { ctx.ui.notify("A checkpoint id is required (use /rewind list).", "warning"); return; }
         const preview = await previewRestore({ cwd: ctx.cwd, sessionManager: ctx.sessionManager }, selected, checkpoints);
@@ -177,7 +189,10 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("before_agent_start", async (event, ctx) => { if (event.messageType === "user") await getTracker(ctx).begin(ctx, event.prompt); });
   pi.on("message_end", async (event, ctx) => { if (event.message.role === "user") await getTracker(ctx).bindUserMessage(ctx); });
-  pi.on("tool_execution_start", async (event, ctx) => { await getTracker(ctx).beforeTool(ctx, { toolCallId: event.toolCallId, toolName: event.toolName, args: event.args }); });
+  pi.on("tool_execution_start", async (event, ctx) => {
+    const args = asRecord(event.args);
+    await getTracker(ctx).beforeTool(ctx, { toolCallId: event.toolCallId, toolName: event.toolName, args });
+  });
   pi.on("tool_execution_end", async (event, ctx) => { await getTracker(ctx).afterTool(ctx, { toolCallId: event.toolCallId, toolName: event.toolName, isError: event.isError }); });
   pi.on("agent_settled", async (event, ctx) => { await getTracker(ctx).settle(event.aborted ? "aborted" : "completed"); });
   pi.on("session_before_switch", async () => { if (tracker) await tracker.reset(); activeContext = undefined; tracker = undefined; });

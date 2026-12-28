@@ -5,7 +5,8 @@ Derive a concise, meaningful English kebab-case slug (at most 80 characters) fro
 export function explicitPlanSlug(markdown: string): string | undefined {
   const markers = markdown.match(/<!--\s*plan-slug\b[^\n]*-->/g) ?? [];
   if (!markers.length) return undefined;
-  const slug = markers[0].match(/^<!--\s*plan-slug:\s*([a-z0-9]+(?:-[a-z0-9]+)*)\s*-->$/)?.[1];
+  const marker = markers[0];
+  const slug = marker?.match(/^<!--\s*plan-slug:\s*([a-z0-9]+(?:-[a-z0-9]+)*)\s*-->$/)?.[1];
   if (markers.length !== 1 || !slug || slug.length > 80) {
     throw new Error("plan-slug must be one English kebab-case metadata value of at most 80 characters");
   }

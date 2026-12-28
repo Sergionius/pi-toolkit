@@ -2,7 +2,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { aggregateInsights, renderInsights } from "./aggregate.ts";
 import { collectInsights, parseInsightsArgs } from "./collect.ts";
 import { writeInsightsReport } from "./report.ts";
-import { clearUsageEvents, recordUsageEvent, setUsageCollectionEnabled } from "../lib/usage-events.ts";
+import { clearUsageEvents, recordCommandUsage, recordUsageEvent, setUsageCollectionEnabled } from "../lib/usage-events.ts";
 
 export { aggregateInsights, renderInsights } from "./aggregate.ts";
 export { collectInsights, parseInsightsArgs } from "./collect.ts";

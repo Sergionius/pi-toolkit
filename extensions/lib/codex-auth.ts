@@ -1,3 +1,4 @@
+import { errorCode } from "./guards.ts";
 import { constants } from "node:fs";
 import { access, chmod, mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -81,7 +82,7 @@ export function validateCodexCredential(value: unknown): CodexOAuthCredential {
   if (typeof value.refresh !== "string" || !value.refresh) throw new Error("Codex OAuth refresh token is missing");
   if (typeof value.expires !== "number" || !Number.isFinite(value.expires)) throw new Error("Codex OAuth expiry is invalid");
   if (value.accountId !== undefined && typeof value.accountId !== "string") throw new Error("Codex OAuth accountId is invalid");
-  return structuredClone(value) as CodexOAuthCredential;
+  return structuredClone<CodexOAuthCredential>({ ...value, type: "oauth", access: value.access, refresh: value.refresh, expires: value.expires });
 }
 
 function validateProfile(value: unknown, name: string): CodexAccountProfile {
@@ -127,11 +128,11 @@ async function readJsonObject(path: string, label: string): Promise<JsonObject> 
   try {
     raw = await readFile(path, "utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new Error(`${label} not found: ${path}`);
+    if (errorCode(error) === "ENOENT") throw new Error(`${label} not found: ${path}`);
     throw error;
   }
   try {
-    const parsed = JSON.parse(raw);
+    const parsed: unknown = JSON.parse(raw);
     if (!isObject(parsed)) throw new Error("root must be an object");
     return parsed;
   } catch (error) {
@@ -153,7 +154,7 @@ export async function readCodexAccountsVault(paths = getCodexAccountPaths()): Pr
   try {
     await access(paths.vaultPath, constants.F_OK);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return emptyVault();
+    if (errorCode(error) === "ENOENT") return emptyVault();
     throw error;
   }
   const parsed = await readJsonObject(paths.vaultPath, "Codex accounts vault");
@@ -188,7 +189,7 @@ async function acquireLock(paths: CodexAccountPaths): Promise<() => Promise<void
       await handle.close();
       return async () => { await rm(paths.lockPath, { force: true }); };
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      if (errorCode(error) !== "EEXIST") throw error;
       try {
         const lockStat = await stat(paths.lockPath);
         if (Date.now() - lockStat.mtimeMs > LOCK_STALE_MS) {

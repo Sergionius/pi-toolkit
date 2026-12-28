@@ -76,8 +76,8 @@ export async function captureFileSnapshot(worktreeRoot: string, filePath: string
   if (isSecretPath(path)) return { path, exists: false, kind: "missing", supported: false, reason: "excluded sensitive path" };
   const absolute = resolve(worktreeRoot, path);
   let info;
-  try { info = await lstat(absolute, { bigint: false }); } catch (error: any) {
-    if (error?.code === "ENOENT") return { path, exists: false, kind: "missing", supported: true };
+  try { info = await lstat(absolute, { bigint: false }); } catch (error: unknown) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return { path, exists: false, kind: "missing", supported: true };
     return { path, exists: false, kind: "missing", supported: false, reason: "could not inspect file" };
   }
   const mode = info.mode & 0o777;
@@ -114,8 +114,8 @@ export async function readBlob(paths: StoragePaths, hash: string): Promise<Buffe
 }
 
 export async function writeJsonAtomic(path: string, value: unknown): Promise<void> { await atomicWrite(path, `${JSON.stringify(value, null, 2)}\n`); }
-export async function readJson<T>(path: string): Promise<T | null> {
-  try { return JSON.parse(await readFile(path, "utf8")) as T; } catch { return null; }
+export async function readJson(path: string): Promise<unknown> {
+  try { const value: unknown = JSON.parse(await readFile(path, "utf8")); return value; } catch { return null; }
 }
 
 export async function ensureStorage(paths: StoragePaths): Promise<void> {

@@ -1,3 +1,4 @@
+import { errorCode, isRecord } from "../lib/guards.ts";
 import { DynamicBorder, getSelectListTheme, type ExtensionAPI, type ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { Container, fuzzyFilter, Input, type KeybindingsManager, type SelectItem, SelectList, Spacer, Text } from "@earendil-works/pi-tui";
 import { access, mkdir, readdir, rename, writeFile } from "node:fs/promises";
@@ -492,8 +493,8 @@ function parseQuestion(text: string): string | undefined {
   const payload = text.match(QUESTION_PATTERN)?.[1]?.trim();
   if (!payload) return undefined;
   try {
-    const parsed = JSON.parse(payload);
-    return typeof parsed.question === "string" ? parsed.question.trim() : undefined;
+    const parsed: unknown = JSON.parse(payload);
+    return typeof parsed === "object" && parsed !== null && "question" in parsed && typeof parsed.question === "string" ? parsed.question.trim() : undefined;
   } catch {
     return payload;
   }
@@ -503,8 +504,9 @@ export function parseTaskBlocker(text: string): { reason: string; proposal: stri
   const payload = text.match(TASK_BLOCKED_PATTERN)?.[1]?.trim();
   if (!payload) return undefined;
   try {
-    const parsed = JSON.parse(payload);
-    if (typeof parsed.reason !== "string" || !parsed.reason.trim()
+    const parsed: unknown = JSON.parse(payload);
+    if (typeof parsed !== "object" || parsed === null || !("reason" in parsed) || !("proposal" in parsed)
+      || typeof parsed.reason !== "string" || !parsed.reason.trim()
       || typeof parsed.proposal !== "string" || !parsed.proposal.trim()) return undefined;
     return { reason: parsed.reason.trim(), proposal: parsed.proposal.trim() };
   } catch {
@@ -516,7 +518,8 @@ function parseTaskProgress(text: string): TaskProgress | undefined {
   let latest: TaskProgress | undefined;
   for (const match of text.matchAll(PROGRESS_PATTERN)) {
     try {
-      const parsed = JSON.parse(match[1].trim()) as Partial<TaskProgress>;
+      const parsed: unknown = JSON.parse(match[1].trim());
+      if (!isRecord(parsed)) continue;
       const progressText = typeof parsed.text === "string" ? parsed.text.trim() : "";
       if (!progressText) continue;
       if (parsed.stage === "validation") {
@@ -545,8 +548,8 @@ function parseTaskSummary(text: string): TaskSummary | undefined {
   const payload = text.match(SUMMARY_PATTERN)?.[1]?.trim();
   if (!payload) return undefined;
   try {
-    const parsed = JSON.parse(payload) as Partial<TaskSummary>;
-    if (typeof parsed.result !== "string" || !parsed.result.trim()) return undefined;
+    const parsed: unknown = JSON.parse(payload);
+    if (!isRecord(parsed) || typeof parsed.result !== "string" || !parsed.result.trim()) return undefined;
     return {
       result: parsed.result.trim(),
       sideEffects: Array.isArray(parsed.sideEffects) ? parsed.sideEffects.map(String).filter(Boolean) : [],
@@ -780,7 +783,8 @@ function parseGeneratedPlan(output: string): string {
   const blocked = output.match(PLAN_BLOCKED_PATTERN)?.[1]?.trim();
   if (blocked) {
     try {
-      const reason = JSON.parse(blocked)?.reason;
+      const parsed: unknown = JSON.parse(blocked);
+      const reason = typeof parsed === "object" && parsed !== null && "reason" in parsed && typeof parsed.reason === "string" ? parsed.reason : undefined;
       throw new Error(`planning blocked: ${reason || blocked}`);
     } catch (error) {
       if (error instanceof SyntaxError) throw new Error(`planning blocked: ${blocked}`);
@@ -807,7 +811,7 @@ async function saveGeneratedPlan(root: string, markdown: string, date = new Date
       await writeFile(path, markdown, { encoding: "utf8", flag: "wx" });
       return path;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      if (errorCode(error) !== "EEXIST") throw error;
     }
   }
 }
@@ -1326,7 +1330,7 @@ function parseModelConfigArgs(args: string): { scope?: ModelConfigScope; planMod
   for (let index = 0; index < tokens.length; index++) {
     const token = tokens[index];
     if (token === "--global" || token === "--project") {
-      const next = token.slice(2) as ModelConfigScope;
+      const next = token === "--global" ? "global" : "project";
       if (scope && scope !== next) throw new Error("choose either --global or --project");
       scope = next;
       continue;
@@ -1520,7 +1524,7 @@ export default function (pi: ExtensionAPI) {
       pi,
       ctx,
       "Ralphex auto",
-      (startedAt) => runRalphexAuto(pi, ctx, args, startedAt),
+      async (startedAt) => { await runRalphexAuto(pi, ctx, args, startedAt); },
       true,
     ),
   });
@@ -1536,7 +1540,7 @@ export default function (pi: ExtensionAPI) {
       pi,
       ctx,
       "Ralphex exec",
-      (startedAt) => executePlan(pi, ctx, args, { startedAt }),
+      async (startedAt) => { await executePlan(pi, ctx, args, { startedAt }); },
       true,
     ),
   });
@@ -1556,7 +1560,6 @@ export {
   commitAndPushReleaseChanges,
   commitCompletedPlanMove,
   ensureExecPreflight,
-  ensureOpenCodeAvailable,
   executePlan,
   executionBranchName,
   formatTaskProgress,
@@ -1577,5 +1580,4 @@ export {
   saveGeneratedPlan,
   autonomousPlanReport,
   validateGeneratedPlan,
-  workerKind,
 };

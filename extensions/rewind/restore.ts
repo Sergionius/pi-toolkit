@@ -115,7 +115,7 @@ async function writeAtomic(path: string, content: Buffer, mode: number): Promise
 async function applyFile(worktreeRoot: string, file: RestoreFile, content?: Buffer): Promise<void> {
   if (!file.target) throw new Error(`${file.path}: missing target snapshot`);
   const absolute = resolve(worktreeRoot, safeRelativePath(worktreeRoot, file.path));
-  const current = await lstat(absolute).catch((error: any) => error?.code === "ENOENT" ? null : Promise.reject(error));
+  const current = await lstat(absolute).catch((error: unknown) => error instanceof Error && "code" in error && error.code === "ENOENT" ? null : Promise.reject(error));
   if (current?.isSymbolicLink() || current && !current.isFile()) throw new Error(`${file.path}: path was replaced by an unsupported file type`);
   if (!file.target.exists) { if (current) await rm(absolute); return; }
   if (file.target.kind !== "file" || !file.target.blob) throw new Error(`${file.path}: target is unsupported`);
@@ -141,7 +141,8 @@ export async function restorePlan(ctx: Pick<ExtensionContext, "cwd" | "sessionMa
   for (const file of finalCheck.files) {
     try {
       const current = await currentSnapshot(ctx.cwd, file.path);
-      if (!current.supported || current.exists !== file.expected!.exists || current.sha256 !== file.expected!.sha256 || current.mode !== file.expected!.mode) {
+      const expected = file.expected;
+      if (!expected || !current.supported || current.exists !== expected.exists || current.sha256 !== expected.sha256 || current.mode !== expected.mode) {
         throw new Error("file changed during restore");
       }
       await applyFile(ctx.cwd, file, targetContent.get(file.path));
@@ -160,7 +161,12 @@ export async function restorePlan(ctx: Pick<ExtensionContext, "cwd" | "sessionMa
   }
   if (!problems.length) {
     // Expect the state we wrote, never a later manual edit read from disk.
-    undo.expected = Object.fromEntries(finalCheck.files.map(file => [file.path, file.target!]));
+    const expectedFiles: Record<string, CheckpointFile> = {};
+    for (const file of finalCheck.files) {
+      if (!file.target) throw new Error(`Missing restore target for ${file.path}`);
+      expectedFiles[file.path] = file.target;
+    }
+    undo.expected = expectedFiles;
     undo.undoOf = plan.checkpoint.id;
     await writeCheckpoint(restoreStorage, undo);
   }

@@ -1,4 +1,4 @@
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { runCommand } from "./ralphex/process";
 import { redactDiagnostic } from "./ralphex/diagnostics";
 import { randomUUID } from "node:crypto";
@@ -66,10 +66,14 @@ export async function codexRequest(script: string, env: NodeJS.ProcessEnv, runne
   return result.stdout;
 }
 
+function isUsage(value: unknown): value is Usage {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 export function parseUsage(text: string): Usage {
   try {
-    const parsed = JSON.parse(text);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error();
+    const parsed: unknown = JSON.parse(text);
+    if (!isUsage(parsed)) throw new Error();
     return parsed;
   } catch { throw new Error("Codex usage returned invalid JSON"); }
 }
@@ -216,12 +220,12 @@ function formatUsage(usage: Usage) {
 }
 
 export default function (pi: ExtensionAPI) {
-  async function showStatus(ctx: any) {
+  async function showStatus(ctx: ExtensionCommandContext) {
     const usage = await fetchUsage();
     ctx.ui.notify(formatUsage(usage), "info");
   }
 
-  async function resetLimit(ctx: any, args?: string) {
+  async function resetLimit(ctx: ExtensionCommandContext, args?: string) {
     const usage = await fetchUsage();
     const available = usage.rate_limit_reset_credits?.available_count ?? 0;
     if (available <= 0) {

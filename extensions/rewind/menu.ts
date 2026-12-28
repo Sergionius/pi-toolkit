@@ -1,3 +1,4 @@
+import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { Checkpoint } from "./checkpoints.ts";
 import { messageText } from "./tracking.ts";
 
@@ -15,7 +16,7 @@ export type RewindTask = {
 
 export type RewindAction = "code-dialog" | "code" | "dialog" | "preview" | "cancel";
 
-function entryTime(entry: any): string | undefined {
+function entryTime(entry: SessionEntry): string | undefined {
   return typeof entry?.timestamp === "string" ? entry.timestamp : undefined;
 }
 
@@ -23,12 +24,14 @@ function checkpointFor(checkpoints: Checkpoint[], id: string): Checkpoint | unde
   return checkpoints.find((point) => point.userMessageId === id);
 }
 
-export function taskRows(branch: any[], checkpoints: Checkpoint[]): RewindTask[] {
-  return branch.filter((entry) => entry?.type === "message" && entry.message?.role === "user").map((entry) => {
+export function taskRows(branch: SessionEntry[], checkpoints: Checkpoint[]): RewindTask[] {
+  const tasks: RewindTask[] = [];
+  for (const entry of branch) {
+    if (entry.type !== "message" || entry.message.role !== "user") continue;
     const point = checkpointFor(checkpoints, entry.id);
     const files = point ? new Set([...Object.keys(point.files), ...Object.keys(point.expected)]).size : 0;
     const protection: RewindProtection = !point || files === 0 ? "dialog" : point.complete ? "protected" : "partial";
-    return {
+    tasks.push({
       id: entry.id,
       parentId: typeof entry.parentId === "string" ? entry.parentId : undefined,
       createdAt: entryTime(entry),
@@ -37,8 +40,9 @@ export function taskRows(branch: any[], checkpoints: Checkpoint[]): RewindTask[]
       protection,
       files,
       limitations: point?.limitations ?? [],
-    };
-  });
+    });
+  }
+  return tasks;
 }
 
 export function protectionLabel(protection: RewindProtection): string {

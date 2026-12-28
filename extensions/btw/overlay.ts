@@ -67,8 +67,8 @@ export class BtwOverlay implements Component {
       this.options.onAction({ type: "close" });
       return;
     }
-    if (matchesKey(data, "pageup")) { this.scroll.scrollBy(-Math.max(4, this.scroll.viewportHeight - 2)); return; }
-    if (matchesKey(data, "pagedown")) { this.scroll.scrollBy(Math.max(4, this.scroll.viewportHeight - 2)); return; }
+    if (matchesKey(data, "pageUp")) { this.scroll.scrollBy(-Math.max(4, this.scroll.viewportHeight - 2)); return; }
+    if (matchesKey(data, "pageDown")) { this.scroll.scrollBy(Math.max(4, this.scroll.viewportHeight - 2)); return; }
     if (matchesKey(data, "up")) {
       if (this.options.dialog) { this.scroll.scrollBy(-1); return; }
       this.historyIndex = Math.max(0, this.historyIndex - 1);

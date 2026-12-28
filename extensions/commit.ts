@@ -121,7 +121,7 @@ export async function generateCommitMessage(diff: string): Promise<string> {
     prompt,
   ];
   const invocation = getPiInvocation(args);
-  const env = { ...process.env, PI_SKIP_VERSION_CHECK: "1" };
+  const env: NodeJS.ProcessEnv = { ...process.env, PI_SKIP_VERSION_CHECK: "1" };
   delete env.PI_SESSION_ID;
   delete env.PI_SESSION_FILE;
   delete env.PI_PROVIDER;
@@ -138,8 +138,8 @@ export async function generateCommitMessage(diff: string): Promise<string> {
     let stderr = "";
     const timer = setTimeout(() => child.kill("SIGTERM"), PI_TIMEOUT_MS);
 
-    child.stdout.on("data", (chunk) => { stdout += chunk.toString(); });
-    child.stderr.on("data", (chunk) => { stderr += chunk.toString(); });
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => { stdout += chunk; });
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => { stderr += chunk; });
     child.stdin.on("error", () => {});
     child.on("error", (error) => {
       clearTimeout(timer);

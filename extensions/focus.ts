@@ -1,3 +1,4 @@
+import { asRecord } from "./lib/guards.ts";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { recordCommandUsage } from "./lib/usage-events.ts";
 
@@ -28,21 +29,21 @@ export function parseFocusArgs(raw: string): "toggle" | "on" | "off" | "status" 
 
 export function extractPath(args: unknown): string | undefined {
   if (!args || typeof args !== "object") return undefined;
-  const value = (args as Record<string, unknown>).path;
+  const value = asRecord(args)?.path;
   return typeof value === "string" && value.trim() ? value : undefined;
 }
 
 function numberField(value: unknown, keys: string[]): number | undefined {
   if (!value || typeof value !== "object") return undefined;
   for (const key of keys) {
-    const candidate = (value as Record<string, unknown>)[key];
+    const candidate = asRecord(value)?.[key];
     if (typeof candidate === "number" && Number.isFinite(candidate) && candidate >= 0) return candidate;
   }
   return undefined;
 }
 
 export function extractLineDelta(result: unknown): LineDelta {
-  const containers = [result, result && typeof result === "object" ? (result as Record<string, unknown>).details : undefined];
+  const containers = [result, asRecord(result)?.details];
   for (const container of containers) {
     const added = numberField(container, ["linesAdded", "addedLines", "insertions"]);
     const removed = numberField(container, ["linesRemoved", "removedLines", "deletions"]);
@@ -55,7 +56,7 @@ export class FocusTracker {
   private startedAt?: number;
   private read = new Set<string>();
   private changed = new Set<string>();
-  private tools = new Map<string, string>();
+  private tools = new Map<string, { name: string; path?: string }>();
   private additions?: number;
   private removals?: number;
 
@@ -69,13 +70,14 @@ export class FocusTracker {
   }
 
   toolStart(event: ToolEvent): void {
-    this.tools.set(event.toolCallId, event.toolName);
+    this.tools.set(event.toolCallId, { name: event.toolName, path: extractPath(event.args) });
   }
 
   toolEnd(event: ToolEvent): void {
+    const started = this.tools.get(event.toolCallId);
     this.tools.delete(event.toolCallId);
     if (event.isError) return;
-    const path = extractPath(event.args);
+    const path = started?.path ?? extractPath(event.args);
     if (event.toolName === "read" && path) this.read.add(path);
     if ((event.toolName === "write" || event.toolName === "edit") && path) this.changed.add(path);
     const delta = extractLineDelta(event.result);
@@ -89,7 +91,7 @@ export class FocusTracker {
     return {
       readFiles: this.read.size,
       changedFiles: this.changed.size,
-      activeTools: [...this.tools.values()],
+      activeTools: Array.from(this.tools.values(), (tool) => tool.name),
       elapsedMs: this.startedAt === undefined ? 0 : Math.max(0, now - this.startedAt),
       ...(this.additions === undefined ? {} : { linesAdded: this.additions }),
       ...(this.removals === undefined ? {} : { linesRemoved: this.removals }),

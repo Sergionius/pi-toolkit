@@ -24,8 +24,8 @@ export function pruneWorkerLogs(root: string, days: number, now = Date.now()): v
       if (!info.isDirectory() || info.isSymbolicLink() || (process.getuid && info.uid !== process.getuid())) continue;
       const marker = join(directory, "completed.json");
       if (existsSync(join(directory, "active")) || !lstatSync(marker).isFile() || lstatSync(marker).isSymbolicLink()) continue;
-      const completed = JSON.parse(readFileSync(marker, "utf8"));
-      if (completed.owner !== "pi-toolkit-worker" || !Number.isFinite(completed.at) || completed.at >= now - days * 86400000) continue;
+      const completed: unknown = JSON.parse(readFileSync(marker, "utf8"));
+      if (typeof completed !== "object" || completed === null || !("owner" in completed) || !("at" in completed) || completed.owner !== "pi-toolkit-worker" || typeof completed.at !== "number" || !Number.isFinite(completed.at) || completed.at >= now - days * 86400000) continue;
       // Another cleaner may win the race. Removing this directory does not follow child symlinks.
       rmSync(directory, { recursive: true, force: true });
     } catch { /* Active, incomplete, foreign or concurrently removed attempt: leave it alone. */ }

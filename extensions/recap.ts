@@ -47,7 +47,7 @@ function entryTime(entry: SessionEntry): number | undefined {
 }
 
 function hasConversation(ctx: ExtensionContext): boolean {
-  return ctx.sessionManager.getBranch().some((entry) => entry.type !== "session" && entry.type !== "compaction");
+  return ctx.sessionManager.getBranch().some((entry) => entry.type !== "compaction");
 }
 
 function display(text: string, incomplete: boolean): string {
@@ -111,7 +111,7 @@ export default function (pi: ExtensionAPI) {
   });
 }
 
-async function generate(ctx: ExtensionCommandContext, refresh: boolean, cache: RecapCache): Promise<string | undefined> {
+async function generate(ctx: ExtensionContext, refresh: boolean, cache: RecapCache): Promise<string | undefined> {
   const key = sessionKey(ctx);
   if (!refresh) {
     const cached = cache.get(key);

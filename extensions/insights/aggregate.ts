@@ -21,10 +21,10 @@ function addBucket(target: InsightBucket, value: InsightBucket): void {
 }
 function bucketFor(map: Record<string, InsightBucket>, key: string): InsightBucket { return map[key] || (map[key] = emptyBucket()); }
 function dateKey(timestamp: number): string { return new Date(timestamp).toISOString().slice(0, 10); }
-function messageRole(entry: SessionEntry): string | undefined { return entry.type === "message" ? (entry.message as { role?: string }).role : undefined; }
+function messageRole(entry: SessionEntry): string | undefined { return entry.type === "message" ? entry.message.role : undefined; }
 function assistantDetails(entry: SessionEntry): { model?: string; provider?: string; tokens: number; cost: number | null; error: boolean } {
-  if (entry.type !== "message" || messageRole(entry) !== "assistant") return { tokens: 0, cost: null, error: false };
-  const message = entry.message as { model?: string; provider?: string; usage?: { totalTokens?: number; cost?: { total?: number } }; stopReason?: string; errorMessage?: string };
+  if (entry.type !== "message" || entry.message.role !== "assistant") return { tokens: 0, cost: null, error: false };
+  const message = entry.message;
   const usage = message.usage;
   const tokens = typeof usage?.totalTokens === "number" && Number.isFinite(usage.totalTokens) ? usage.totalTokens : 0;
   const cost = typeof usage?.cost?.total === "number" && Number.isFinite(usage.cost.total) ? usage.cost.total : null;
@@ -48,7 +48,10 @@ export function aggregateInsights(data: CollectedData): InsightsSummary {
       const value = emptyBucket();
       value.count = 1;
       value.messages = role === "user" || role === "assistant" ? 1 : 0;
-      if (role === "toolResult") { value.toolCalls = 1; value.errors = (entry.message as { isError?: boolean }).isError ? 1 : 0; }
+      if (role === "toolResult" && entry.type === "message") {
+        value.toolCalls = 1;
+        value.errors = entry.message.role === "toolResult" && entry.message.isError ? 1 : 0;
+      }
       if (details.error) value.errors = 1;
       value.tokens = details.tokens; value.cost = details.cost;
       const keys = [dateKey(timestamp), project, details.model || "unknown", details.provider || "unknown"];
@@ -77,7 +80,7 @@ export function aggregateInsights(data: CollectedData): InsightsSummary {
 }
 
 export function renderInsights(summary: InsightsSummary): string {
-  const cost = summary.totals.costKnown ? `$${summary.totals.cost!.toFixed(4)}` : "unknown";
+  const cost = summary.totals.costKnown && summary.totals.cost !== null ? `$${summary.totals.cost.toFixed(4)}` : "unknown";
   const lines = [
     `Insights · last ${summary.period.days} days`,
     `Messages: ${summary.totals.messages} · Tool calls: ${summary.totals.toolCalls} · Errors: ${summary.totals.errors}`,

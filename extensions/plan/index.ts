@@ -1,3 +1,4 @@
+import { errorCode } from "../lib/guards.ts";
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { recordCommandUsage } from "../lib/usage-events.ts";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
@@ -112,7 +113,7 @@ export async function saveProposedPlan(cwd: string, plan: string, date = new Dat
       await writeFile(path, `${plan.trim()}\n`, { encoding: "utf8", flag: "wx" });
       return path;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      if (errorCode(error) !== "EEXIST") throw error;
     }
   }
 }
@@ -122,7 +123,7 @@ async function markdownFiles(directory: string): Promise<string[]> {
   try {
     entries = await readdir(directory, { withFileTypes: true });
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    if (errorCode(error) === "ENOENT") return [];
     throw error;
   }
   const files: string[] = [];
@@ -147,7 +148,7 @@ export async function saveRalphexDraft(
   return { path: await saveProposedPlan(cwd, normalized, date), created: true };
 }
 
-async function sendPrompt(pi: ExtensionAPI, ctx: ExtensionCommandContext | any, prompt: string) {
+async function sendPrompt(pi: ExtensionAPI, ctx: ExtensionCommandContext, prompt: string) {
   if (typeof ctx.waitForIdle === "function") await ctx.waitForIdle();
   if (typeof ctx.isIdle === "function" && !ctx.isIdle()) {
     pi.sendUserMessage(prompt, { deliverAs: "followUp" });
@@ -156,14 +157,19 @@ async function sendPrompt(pi: ExtensionAPI, ctx: ExtensionCommandContext | any, 
   pi.sendUserMessage(prompt);
 }
 
-function assistantTextFromAgentEnd(event: any) {
-  return event.messages
-    ?.filter((message: any) => message.role === "assistant")
-    .map((message: any) =>
-      Array.isArray(message.content)
-        ? message.content.map((part: any) => (part?.type === "text" ? part.text : "")).join("\n")
-        : String(message.content ?? ""),
-    )
+function assistantTextFromAgentEnd(event: unknown): string | undefined {
+  if (typeof event !== "object" || event === null || !("messages" in event) || !Array.isArray(event.messages)) return undefined;
+  const messages: unknown[] = event.messages;
+  return messages
+    .filter((message): message is { role: string; content: unknown } => typeof message === "object" && message !== null && "role" in message && message.role === "assistant" && "content" in message)
+    .map((message) => {
+      if (!Array.isArray(message.content)) return String(message.content ?? "");
+      const parts: unknown[] = message.content;
+      return parts
+        .filter((part): part is { type: "text"; text: string } => typeof part === "object" && part !== null && "type" in part && part.type === "text" && "text" in part && typeof part.text === "string")
+        .map((part) => part.text)
+        .join("\n");
+    })
     .join("\n");
 }
 

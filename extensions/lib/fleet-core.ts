@@ -9,6 +9,7 @@
 //   <cwd>/.pi/fleet/sessions/<sessionId>.json      live-session presence rows
 //   <cwd>/.pi/fleet/inbox/<sessionId>/<id>.json    per-session mailboxes
 
+import { errorCode, isRecord } from "./guards.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { appendFile, mkdir, open, readFile, readdir, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
@@ -67,13 +68,35 @@ export type LockState =
   | { kind: "orphaned" }
   | { kind: "missing" };
 
+export function isLockInfo(value: unknown): value is LockInfo {
+  return isRecord(value) && typeof value.absPath === "string" && typeof value.ownerSessionId === "string" &&
+    typeof value.ownerSessionName === "string" && typeof value.ownerPid === "number" && typeof value.acquiredAt === "number" &&
+    typeof value.lastHeartbeatAt === "number" && (value.reason === undefined || typeof value.reason === "string");
+}
+
+function isSender(value: unknown): value is Envelope["from"] {
+  return isRecord(value) && typeof value.sessionId === "string" && typeof value.sessionName === "string" && typeof value.pid === "number";
+}
+
+function isSession(value: unknown): value is SessionInfo {
+  return isRecord(value) && typeof value.cwd === "string" && typeof value.startedAt === "number" &&
+    typeof value.lastSeenAt === "number" && (value.availability === undefined || value.availability === "idle" || value.availability === "working") &&
+    isSender(value);
+}
+
+function isEnvelope(value: unknown): value is Envelope {
+  return isRecord(value) && isSender(value.from) && typeof value.to === "string" && typeof value.id === "string" &&
+    typeof value.subject === "string" && typeof value.body === "string" && typeof value.createdAt === "number" &&
+    (value.filePaths === undefined || (Array.isArray(value.filePaths) && value.filePaths.every((path) => typeof path === "string")));
+}
+
 export function isPidAlive(pid: number): boolean {
   if (!Number.isFinite(pid) || pid <= 0) return false;
   try {
     process.kill(pid, 0);
     return true;
-  } catch (error: any) {
-    return error?.code === "EPERM"; // EPERM means the process exists but is not ours to signal
+  } catch (error: unknown) {
+    return errorCode(error) === "EPERM"; // EPERM means the process exists but is not ours to signal
   }
 }
 
@@ -110,9 +133,10 @@ async function ensureDirs(root: string): Promise<void> {
   await mkdir(join(root, "inbox"), { recursive: true });
 }
 
-async function readJson<T>(file: string): Promise<T | null> {
+async function readJson<T>(file: string, valid: (value: unknown) => value is T): Promise<T | null> {
   try {
-    return JSON.parse(await readFile(file, "utf8")) as T;
+    const value: unknown = JSON.parse(await readFile(file, "utf8"));
+    return valid(value) ? value : null;
   } catch {
     return null; // ENOENT, crash-mid-write truncation, foreign garbage: callers decide
   }
@@ -156,7 +180,9 @@ export async function readLockState(root: string, absPath: string, now: number):
     }
     let lock: LockInfo | null = null;
     try {
-      lock = JSON.parse(raw) as LockInfo;
+      const parsed: unknown = JSON.parse(raw);
+      if (isLockInfo(parsed)) lock = parsed;
+      else if (isRecord(parsed) && parsed.ownerSessionId) return { kind: "in-progress" }; // Never steal an unfamiliar owner's lock.
     } catch {
       // truncated mid-write: same grace rule as empty files, mtime is the only sound signal
       const mtime = await stat(file)
@@ -241,8 +267,8 @@ export async function acquireLock(
       await handle.close();
     }
     return { ok: true };
-  } catch (error: any) {
-    if (error?.code !== "EEXIST") throw error;
+  } catch (error: unknown) {
+    if (errorCode(error) !== "EEXIST") throw error;
     const fresh = await readLockState(root, absPath, Date.now());
     if (fresh.kind === "held" && fresh.lock.ownerSessionId === identity.sessionId) return { ok: true };
     const who =
@@ -268,8 +294,8 @@ async function stealLock(
   let guardHandle;
   try {
     guardHandle = await open(guard, "wx", 0o600);
-  } catch (error: any) {
-    if (error?.code !== "EEXIST") throw error;
+  } catch (error: unknown) {
+    if (errorCode(error) !== "EEXIST") throw error;
     // A guard left behind means a stealer died mid-steal: recover it after the grace window,
     // otherwise it would block every future steal of this lock forever.
     const mtime = await stat(guard)
@@ -296,7 +322,7 @@ async function stealLock(
 /** Heartbeat refresh: only rewrites the content of locks this session owns. */
 export async function touchLock(root: string, absPath: string, identity: FleetIdentity, now: number = Date.now()): Promise<void> {
   const file = lockFilePath(root, absPath);
-  const lock = await readJson<LockInfo>(file);
+  const lock = await readJson(file, isLockInfo);
   if (!lock || lock.ownerSessionId !== identity.sessionId) return;
   lock.lastHeartbeatAt = now;
   await writeFileAtomic(file, JSON.stringify(lock, null, "\t"));
@@ -304,7 +330,7 @@ export async function touchLock(root: string, absPath: string, identity: FleetId
 
 export async function touchAllLocks(root: string, identity: FleetIdentity, now: number = Date.now()): Promise<void> {
   for (const file of await listLockFiles(root)) {
-    const lock = await readJson<LockInfo>(file);
+    const lock = await readJson(file, isLockInfo);
     if (lock?.ownerSessionId === identity.sessionId) {
       lock.lastHeartbeatAt = now;
       await writeFileAtomic(file, JSON.stringify(lock, null, "\t"));
@@ -326,7 +352,7 @@ export type ReleaseResult = { path: string; released: boolean };
 /** Release only locks owned by this session. Never touches foreign locks. */
 export async function releaseLock(root: string, absPath: string, identity: FleetIdentity): Promise<ReleaseResult> {
   const file = lockFilePath(root, absPath);
-  const lock = await readJson<LockInfo>(file);
+  const lock = await readJson(file, isLockInfo);
   if (!lock || lock.ownerSessionId !== identity.sessionId) return { path: absPath, released: false };
   await unlink(file).catch(() => {});
   return { path: absPath, released: true };
@@ -335,7 +361,7 @@ export async function releaseLock(root: string, absPath: string, identity: Fleet
 export async function releaseAllLocks(root: string, identity: FleetIdentity): Promise<ReleaseResult[]> {
   const results: ReleaseResult[] = [];
   for (const file of await listLockFiles(root)) {
-    const lock = await readJson<LockInfo>(file);
+    const lock = await readJson(file, isLockInfo);
     if (lock?.ownerSessionId !== identity.sessionId) continue;
     await unlink(file).catch(() => {});
     results.push({ path: lock.absPath, released: true });
@@ -357,7 +383,7 @@ export async function listLocks(root: string, now: number = Date.now()): Promise
       rows.push({ absPath: file, state: now - mtime >= LOCK_EMPTY_GRACE_MS ? { kind: "orphaned" } : { kind: "in-progress" } });
       continue;
     }
-    const lock = await readJson<LockInfo>(file);
+    const lock = await readJson(file, isLockInfo);
     if (!lock) continue;
     rows.push({ absPath: lock.absPath, state: { kind: "held", lock } });
   }
@@ -373,7 +399,7 @@ export async function findLockForPath(root: string, absPath: string, now: number
 export async function registerSession(root: string, identity: FleetIdentity, now: number = Date.now()): Promise<void> {
   await ensureDirs(root);
   const file = join(sessionsDir(root), `${identity.sessionId}.json`);
-  const existing = await readJson<SessionInfo>(file);
+  const existing = await readJson(file, isSession);
   const info: SessionInfo = existing
     ? { ...existing, sessionName: identity.sessionName, pid: identity.pid, lastSeenAt: now }
     : { sessionId: identity.sessionId, sessionName: identity.sessionName, pid: identity.pid, cwd: identity.cwd, startedAt: now, lastSeenAt: now };
@@ -382,7 +408,7 @@ export async function registerSession(root: string, identity: FleetIdentity, now
 
 export async function touchSession(root: string, identity: FleetIdentity, now: number = Date.now()): Promise<void> {
   const file = join(sessionsDir(root), `${identity.sessionId}.json`);
-  const info = await readJson<SessionInfo>(file);
+  const info = await readJson(file, isSession);
   if (!info) return registerSession(root, identity, now);
   info.lastSeenAt = now;
   info.sessionName = identity.sessionName;
@@ -392,7 +418,7 @@ export async function touchSession(root: string, identity: FleetIdentity, now: n
 export async function setSessionAvailability(root: string, identity: FleetIdentity, availability: "idle" | "working"): Promise<void> {
   await registerSession(root, identity);
   const file = join(sessionsDir(root), `${identity.sessionId}.json`);
-  const info = await readJson<SessionInfo>(file);
+  const info = await readJson(file, isSession);
   if (!info) throw new Error("session registry disappeared");
   info.availability = availability;
   await writeFileAtomic(file, JSON.stringify(info, null, "\t"));
@@ -408,14 +434,14 @@ export async function reserveIdlePeer(root: string, me: FleetIdentity): Promise<
     let handle;
     try {
       handle = await open(reservation, "wx", 0o600);
-    } catch (error: any) {
-      if (error?.code !== "EEXIST") throw error;
+    } catch (error: unknown) {
+      if (errorCode(error) !== "EEXIST") throw error;
       const age = Date.now() - await stat(reservation).then((s) => s.mtimeMs, () => Date.now());
       if (age > 120_000) await unlink(reservation).catch(() => {});
       continue;
     }
     await handle.close();
-    const current = await readJson<SessionInfo>(join(sessionsDir(root), `${info.sessionId}.json`));
+    const current = await readJson(join(sessionsDir(root), `${info.sessionId}.json`), isSession);
     if (current?.availability === "idle" && isPidAlive(current.pid)) return current;
     await unlink(reservation).catch(() => {});
   }
@@ -445,7 +471,7 @@ export async function listSessions(root: string, pidAlive: (pid: number) => bool
   for (const name of names) {
     if (!name.endsWith(".json")) continue;
     const file = join(sessionsDir(root), name);
-    const info = await readJson<SessionInfo>(file);
+    const info = await readJson(file, isSession);
     if (!info) continue;
     if (!pidAlive(info.pid)) {
       await unlink(file).catch(() => {}); // prune the dead; their locks age out via staleness
@@ -514,7 +540,7 @@ export async function peekInbox(root: string, sessionId: string): Promise<{ enve
       continue;
     }
     if (!name.endsWith(".json")) continue;
-    const envelope = await readJson<Envelope>(file);
+    const envelope = await readJson(file, isEnvelope);
     if (envelope) out.push({ envelope, file });
   }
   return out.sort((a, b) => a.envelope.createdAt - b.envelope.createdAt);
@@ -538,7 +564,7 @@ export async function drainInbox(root: string, sessionId: string): Promise<Envel
   for (const name of names) {
     if (!name.endsWith(".json") || name.includes(".tmp-")) continue;
     const file = join(dir, name);
-    const envelope = await readJson<Envelope>(file);
+    const envelope = await readJson(file, isEnvelope);
     await unlink(file).catch(() => {}); // consume regardless: a half-written message is undeliverable
     if (envelope) envelopes.push(envelope);
   }
